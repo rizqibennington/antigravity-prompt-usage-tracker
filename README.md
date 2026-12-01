@@ -11,7 +11,7 @@ Menggunakan fitur resmi **Lifecycle Hooks (`hooks.json`)** tanpa dependensi ekst
 - **Otomatis di Semua Surface:** Sekali pasang di `~/.gemini/config/hooks.json`, langsung aktif di **Antigravity App**, **Antigravity IDE**, dan **CLI (`agy`)**.
 - **Data Token Eksak:** Membaca langsung `input_tokens`, `cache_read_tokens`, `output_tokens`, dan nama model dari `transcript.jsonl`.
 - **Dashboard Lokal Super Ringan (`agy-usage`):**
-  - **Tab Overview & AI Tips:** Estimasi pemakaian rolling 5-jam & harian, efisiensi *prompt cache*, serta analisa AI otomatis setiap kali halaman dibuka / di-refresh (`F5`).
+  - **Tab Overview & AI Tips:** Estimasi pemakaian rolling 5-jam & harian, efisiensi *prompt cache*, serta analisa AI otomatis saat dibuka lewat `agy-usage` (tekan `F5` hanya menyegarkan data lokal agar hemat API key).
   - **Tab Model & Top Boros:** Perbandingan model paling hemat vs paling boros (*Value for Money Leaderboard*) dan Top 5 prompt paling boros token.
   - **Tab History:** Tabel riwayat prompt lengkap dengan **pagination**, **sortir semua kolom**, **filter Surface / Model / Rentang Waktu / Efisiensi**, pencarian *debounced*, dan modal detail prompt.
 - **Label Efisiensi per Prompt:**
@@ -64,7 +64,7 @@ Installer otomatis akan:
 Buka terminal (**PowerShell**, **CMD**, atau **Bash**) dari folder mana saja, lalu jalankan:
 
 ```bash
-# Buka dashboard lokal (http://127.0.0.1:8765/) + analisa AI otomatis saat dibuka/F5
+# Buka dashboard lokal (http://127.0.0.1:8765/) + jalankan analisa AI terbaru
 agy-usage
 
 # Lihat ringkasan cepat di terminal saja (misal 20 prompt terakhir)

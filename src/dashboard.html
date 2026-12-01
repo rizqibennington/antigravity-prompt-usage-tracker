@@ -1127,8 +1127,12 @@
     renderOverview();
 
     if (location.protocol.startsWith("http")) {
-      // Auto-analyze fresh data every time dashboard is opened or refreshed (F5)
-      triggerLiveAIAnalysis();
+      const params = new URLSearchParams(location.search);
+      if (params.get("analyze") === "1") {
+        // Strip ?analyze=1 immediately so pressing F5 only refreshes local data without calling AI APIs
+        history.replaceState({}, "", "/");
+        triggerLiveAIAnalysis();
+      }
     }
   </script>
 </body>

@@ -129,8 +129,8 @@ def launch_and_open():
                 break
             time.sleep(0.1)
 
-    url = f"http://{HOST}:{PORT}/"
-    print(f"Membuka Antigravity Dashboard di {url} (analisa AI berjalan otomatis)...")
+    url = f"http://{HOST}:{PORT}/?analyze=1"
+    print(f"Membuka Antigravity Dashboard di http://{HOST}:{PORT}/ (analisa AI berjalan otomatis)...")
     webbrowser.open(url)
 
 
