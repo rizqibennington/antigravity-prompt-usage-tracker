@@ -17,7 +17,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from ai_analyzer import INSIGHTS_JSON, run_ai_analysis
-from tracker import BASE_DIR, load_history, load_settings, write_history_js
+from tracker import BASE_DIR, load_history, load_settings, sync_recent_transcripts, write_history_js
 
 HOST = "127.0.0.1"
 PORT = 8765
@@ -62,6 +62,10 @@ class DashboardHandler(BaseHTTPRequestHandler):
             return
 
         if path == "/history_data.js":
+            try:
+                sync_recent_transcripts(hours=24)
+            except Exception:
+                pass
             records = load_history()
             settings = load_settings()
             write_history_js(records, settings)
@@ -90,7 +94,8 @@ class DashboardHandler(BaseHTTPRequestHandler):
             # Ensure only one AI analysis runs at a time
             with _analyze_lock:
                 try:
-                    # Refresh history JS too in case new prompts arrived
+                    # Sync recent transcripts & refresh history JS before analyzing
+                    sync_recent_transcripts(hours=24)
                     write_history_js(load_history(), load_settings())
                     _last_result = run_ai_analysis()
                     self._send_json({"ok": True, "data": _last_result})

@@ -24,6 +24,9 @@ from tracker import (
     load_settings,
     parse_transcript_turns,
     record_turn,
+    sync_recent_transcripts,
+    upsert_records,
+    write_history_files,
     write_history_js,
 )
 
@@ -57,9 +60,8 @@ def scan_existing_transcripts() -> int:
     gemini_dir = Path.home() / ".gemini"
     settings = load_settings()
     records = load_history()
-    existing_keys = {r.get("id") for r in records if r.get("id")}
 
-    added = []
+    candidates = []
     for root_name in ("antigravity", "antigravity-ide", "antigravity-cli"):
         brain_dir = gemini_dir / root_name / "brain"
         if not brain_dir.exists():
@@ -80,22 +82,14 @@ def scan_existing_transcripts() -> int:
                     fallback_prompt="",
                     turn=turn,
                     settings=settings,
-                    existing_keys=existing_keys,
+                    existing_keys=set(),
                 )
                 if rec:
-                    existing_keys.add(rec["id"])
-                    added.append(rec)
+                    candidates.append(rec)
 
-    if added:
-        added.sort(key=lambda r: r.get("timestamp", ""))
-        with open(HISTORY_JSONL, "a", encoding="utf-8") as f:
-            for rec in added:
-                f.write(json.dumps(rec, ensure_ascii=False) + "\n")
-        records.extend(added)
-        records.sort(key=lambda r: r.get("timestamp", ""))
-
-    write_history_js(records, settings)
-    return len(added)
+    merged, changed = upsert_records(records, candidates)
+    write_history_files(merged, settings)
+    return changed
 
 
 def print_summary(limit: int = 15) -> None:
@@ -165,9 +159,9 @@ def main() -> None:
 
     if args.scan_existing:
         count = scan_existing_transcripts()
-        print(f"Imported {count} historical prompt turn(s) from local transcripts.")
+        print(f"Imported/updated {count} prompt turn(s) from local transcripts.")
     else:
-        # Ensure history_data.js is always fresh
+        sync_recent_transcripts(hours=24)
         write_history_js(load_history(), load_settings())
 
     if args.analyze:

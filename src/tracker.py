@@ -186,6 +186,107 @@ def write_history_js(records: list[dict], settings: dict) -> None:
     os.replace(tmp_path, HISTORY_JS)
 
 
+def write_history_files(records: list[dict], settings: dict) -> None:
+    records.sort(key=lambda r: r.get("timestamp", ""))
+    tmp_jsonl = HISTORY_JSONL.with_suffix(".jsonl.tmp")
+    with open(tmp_jsonl, "w", encoding="utf-8") as f:
+        for rec in records:
+            f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+    os.replace(tmp_jsonl, HISTORY_JSONL)
+    write_history_js(records, settings)
+
+
+def normalize_turn_key(rec: dict) -> str:
+    """Stable unique key per user prompt turn: conversationId:userStepIndex."""
+    rid = rec.get("id", "")
+    parts = rid.split(":")
+    if len(parts) >= 2:
+        return f"{parts[0]}:{parts[1]}"
+    return rid
+
+
+def upsert_records(records: list[dict], new_recs: list[dict]) -> tuple[list[dict], int]:
+    """Merge new_recs into records, replacing partial turns with newer complete turns."""
+    by_key: dict[str, dict] = {}
+    for r in records:
+        k = normalize_turn_key(r)
+        if not k:
+            continue
+        prev = by_key.get(k)
+        if prev is None or int(r.get("lastStepIndex", 0)) >= int(prev.get("lastStepIndex", 0)):
+            r["id"] = k
+            by_key[k] = r
+
+    changed = 0
+    for r in new_recs:
+        k = normalize_turn_key(r)
+        if not k:
+            continue
+        r["id"] = k
+        prev = by_key.get(k)
+        if prev is None:
+            by_key[k] = r
+            changed += 1
+        else:
+            if (
+                int(r.get("lastStepIndex", 0)) > int(prev.get("lastStepIndex", 0))
+                or int(r.get("totalTokens", 0)) > int(prev.get("totalTokens", 0))
+            ):
+                by_key[k] = r
+                changed += 1
+
+    merged = list(by_key.values())
+    merged.sort(key=lambda r: r.get("timestamp", ""))
+    return merged, changed
+
+
+def sync_recent_transcripts(hours: int = 24) -> int:
+    """Fast incremental sync of recently modified Antigravity transcripts (App, IDE, CLI)."""
+    gemini_dir = Path.home() / ".gemini"
+    settings = load_settings()
+    records = load_history()
+    cutoff_ts = datetime.now(timezone.utc).timestamp() - (hours * 3600)
+
+    candidates: list[dict] = []
+    for root_name in ("antigravity", "antigravity-ide", "antigravity-cli"):
+        brain_dir = gemini_dir / root_name / "brain"
+        if not brain_dir.exists():
+            continue
+        for transcript_path in brain_dir.glob("*/.system_generated/logs/transcript.jsonl"):
+            try:
+                if transcript_path.stat().st_mtime < cutoff_ts:
+                    continue
+            except OSError:
+                continue
+            conv_id = transcript_path.parents[2].name
+            surface = detect_surface(str(transcript_path))
+            turns = parse_transcript_turns(str(transcript_path))
+            for turn in turns:
+                if turn.get("model_calls", 0) <= 0:
+                    continue
+                rec = record_turn(
+                    conversation_id=conv_id,
+                    transcript_path=str(transcript_path),
+                    surface=surface,
+                    cwd="",
+                    fallback_model="",
+                    fallback_prompt="",
+                    turn=turn,
+                    settings=settings,
+                    existing_keys=set(),
+                )
+                if rec:
+                    candidates.append(rec)
+
+    if not candidates:
+        return 0
+
+    merged, changed = upsert_records(records, candidates)
+    if changed > 0:
+        write_history_files(merged, settings)
+    return changed
+
+
 def record_turn(
     conversation_id: str,
     transcript_path: str,
@@ -197,7 +298,7 @@ def record_turn(
     settings: dict,
     existing_keys: set,
 ) -> dict | None:
-    dedup_key = f"{conversation_id}:{turn['user_step_index']}:{turn['last_step_index']}"
+    dedup_key = f"{conversation_id}:{turn['user_step_index']}"
     if dedup_key in existing_keys:
         return None
 
@@ -226,6 +327,7 @@ def record_turn(
 
     rec = {
         "id": dedup_key,
+        "lastStepIndex": int(turn.get("last_step_index", 0)),
         "timestamp": ts,
         "surface": surface,
         "conversationId": conversation_id,
@@ -263,7 +365,6 @@ def main() -> None:
 
         settings = load_settings()
         records = load_history()
-        existing_keys = {r.get("id") for r in records if r.get("id")}
 
         turns = parse_transcript_turns(transcript_path)
         if turns:
@@ -279,13 +380,12 @@ def main() -> None:
                     fallback_prompt=last_user_input,
                     turn=latest_turn,
                     settings=settings,
-                    existing_keys=existing_keys,
+                    existing_keys=set(),
                 )
                 if rec:
-                    with open(HISTORY_JSONL, "a", encoding="utf-8") as f:
-                        f.write(json.dumps(rec, ensure_ascii=False) + "\n")
-                    records.append(rec)
-                    write_history_js(records, settings)
+                    merged, changed = upsert_records(records, [rec])
+                    if changed > 0:
+                        write_history_files(merged, settings)
     except Exception:
         # Never block or fail Antigravity execution loop
         pass
