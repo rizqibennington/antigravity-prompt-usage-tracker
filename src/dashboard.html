@@ -530,20 +530,23 @@
       </div>
 
       <div class="grid-3">
-        <div class="card" style="border-color: rgba(248, 113, 113, 0.35);">
-          <div class="card-label" style="color:var(--red);">Model Paling Boros</div>
-          <div class="card-value" style="font-size:1.18rem;" id="aiWastefulModel">-</div>
-          <div class="card-sub" id="aiWastefulReason">-</div>
+        <div class="card" style="border-color: rgba(52, 211, 153, 0.4);">
+          <div class="card-label" style="color:var(--green);">Rekomendasi Tugas Harian</div>
+          <div class="card-value" style="font-size:1.15rem;" id="aiDailyModel">-</div>
+          <div class="card-sub" id="aiDailyReason">-</div>
+          <div class="card-sub" id="aiDailyUseWhen" style="margin-top:8px; color:var(--text); font-size:0.8rem;"></div>
         </div>
-        <div class="card" style="border-color: rgba(52, 211, 153, 0.35);">
-          <div class="card-label" style="color:var(--green);">Model Paling Hemat</div>
-          <div class="card-value" style="font-size:1.18rem;" id="aiEconomicalModel">-</div>
-          <div class="card-sub" id="aiEconomicalReason">-</div>
+        <div class="card" style="border-color: rgba(56, 189, 248, 0.4);">
+          <div class="card-label" style="color:var(--accent);">Rekomendasi Tugas Sulit</div>
+          <div class="card-value" style="font-size:1.15rem;" id="aiComplexModel">-</div>
+          <div class="card-sub" id="aiComplexReason">-</div>
+          <div class="card-sub" id="aiComplexUseWhen" style="margin-top:8px; color:var(--text); font-size:0.8rem;"></div>
         </div>
-        <div class="card" style="border-color: rgba(56, 189, 248, 0.35);">
-          <div class="card-label" style="color:var(--accent);">Best Value for Money</div>
-          <div class="card-value" style="font-size:1.18rem;" id="aiValueModel">-</div>
-          <div class="card-sub" id="aiValueReason">-</div>
+        <div class="card" style="border-color: rgba(248, 113, 113, 0.4);">
+          <div class="card-label" style="color:var(--red);">Sebaiknya Dihindari (Boros)</div>
+          <div class="card-value" style="font-size:1.15rem;" id="aiAvoidModel">-</div>
+          <div class="card-sub" id="aiAvoidReason">-</div>
+          <div class="card-sub" id="aiAvoidAlt" style="margin-top:8px; color:var(--amber); font-size:0.8rem;"></div>
         </div>
       </div>
 
@@ -912,31 +915,7 @@
       renderEffDonutChart();
 
       if (aiData && aiData.insights) {
-        const ins = aiData.insights;
-        document.getElementById("aiSummary").textContent = ins.summary || "-";
-        const provs = aiData.providersUsed || [];
-        document.getElementById("aiProviders").innerHTML =
-          provs.map(p => `<span class="badge badge-value">${escapeHtml(p)}</span>`).join("") +
-          (aiData.generatedAt ? `<span class="badge badge-Unknown">${escapeHtml(fmtTime(aiData.generatedAt))}</span>` : "");
-
-        document.getElementById("aiWastefulModel").textContent = ins.mostWasteful?.model || "-";
-        document.getElementById("aiWastefulReason").textContent = ins.mostWasteful?.reason || "-";
-        document.getElementById("aiEconomicalModel").textContent = ins.mostEconomical?.model || "-";
-        document.getElementById("aiEconomicalReason").textContent = ins.mostEconomical?.reason || "-";
-        document.getElementById("aiValueModel").textContent = ins.bestValueForMoney?.model || "-";
-        document.getElementById("aiValueReason").textContent = ins.bestValueForMoney?.reason || "-";
-
-        document.getElementById("aiHabits").innerHTML =
-          (ins.wastefulHabits || []).map(h => `<li>${escapeHtml(h)}</li>`).join("") ||
-          `<li>Belum ada kebiasaan boros terdeteksi.</li>`;
-
-        document.getElementById("aiTips").innerHTML =
-          (ins.tipsAndTricks || []).map(t => `
-            <div class="tip-item">
-              <div class="tip-title">${escapeHtml(t.title)}</div>
-              <div class="tip-detail">${escapeHtml(t.detail)}</div>
-            </div>
-          `).join("") || `<div class="card-sub">Belum ada tips tersedia.</div>`;
+        renderAIBlock(aiData);
       }
     }
 
@@ -1291,12 +1270,21 @@
         provs.map(p => `<span class="badge badge-value">${escapeHtml(p)}</span>`).join("") +
         (currentAiData.generatedAt ? `<span class="badge badge-Unknown">${escapeHtml(fmtTime(currentAiData.generatedAt))}</span>` : "");
 
-      document.getElementById("aiWastefulModel").textContent = ins.mostWasteful?.model || "-";
-      document.getElementById("aiWastefulReason").textContent = ins.mostWasteful?.reason || "-";
-      document.getElementById("aiEconomicalModel").textContent = ins.mostEconomical?.model || "-";
-      document.getElementById("aiEconomicalReason").textContent = ins.mostEconomical?.reason || "-";
-      document.getElementById("aiValueModel").textContent = ins.bestValueForMoney?.model || "-";
-      document.getElementById("aiValueReason").textContent = ins.bestValueForMoney?.reason || "-";
+      const daily = ins.dailyModel || ins.mostEconomical || {};
+      const complex = ins.complexModel || ins.bestValueForMoney || {};
+      const avoid = ins.avoidModel || ins.mostWasteful || {};
+
+      document.getElementById("aiDailyModel").textContent = daily.model || "-";
+      document.getElementById("aiDailyReason").textContent = daily.reason || "-";
+      document.getElementById("aiDailyUseWhen").textContent = daily.useWhen ? `Cocok untuk: ${daily.useWhen}` : "";
+
+      document.getElementById("aiComplexModel").textContent = complex.model || "-";
+      document.getElementById("aiComplexReason").textContent = complex.reason || "-";
+      document.getElementById("aiComplexUseWhen").textContent = complex.useWhen ? `Cocok untuk: ${complex.useWhen}` : "";
+
+      document.getElementById("aiAvoidModel").textContent = avoid.model || "-";
+      document.getElementById("aiAvoidReason").textContent = avoid.reason || "-";
+      document.getElementById("aiAvoidAlt").textContent = avoid.alternative ? `Alternatif: ${avoid.alternative}` : "";
 
       document.getElementById("aiHabits").innerHTML =
         (ins.wastefulHabits || []).map(h => `<li>${escapeHtml(h)}</li>`).join("") ||

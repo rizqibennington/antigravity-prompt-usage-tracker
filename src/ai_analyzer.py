@@ -191,10 +191,10 @@ def call_openrouter(api_key: str, prompt: str) -> str:
 
 
 def call_gemini(api_key: str, prompt: str, json_mode: bool = False) -> str:
-    for model in ("gemini-2.5-flash", "gemini-2.0-flash"):
+    for model in ("gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash"):
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
         headers = {"Content-Type": "application/json"}
-        gen_cfg = {"temperature": 0.3, "maxOutputTokens": 1800}
+        gen_cfg = {"temperature": 0.3, "maxOutputTokens": 2048}
         if json_mode:
             gen_cfg["responseMimeType"] = "application/json"
         try:
@@ -238,10 +238,11 @@ def run_ai_analysis() -> dict:
         try:
             groq_prompt = (
                 "Kamu analis efisiensi token AI yang adil berbasis HASIL KERJA (work-aware). "
-                "Jangan menilai boros hanya dari besaran token mentah — lihat `tokensPerWorkUnit` (biaya per unit kerja nyata: edit/tulis file, eksekusi command, output) dan `cacheHitPct`. "
-                "Berdasarkan data JSON berikut, identifikasi singkat (max 250 kata, bahasa Indonesia): "
-                "(1) model mana yang paling efisien vs paling boros PER UNIT KERJA (`tokensPerWorkUnit`), "
-                "(2) penyebab pemborosan nyata (cache miss 0% pada pertanyaan pendek, atau loop muter-muter tanpa hasil kerja).\n\n"
+                "Lihat `tokensPerWorkUnit` (biaya per unit kerja nyata), `avgWorkUnitsPerPrompt` (bobot kerja), `prompts` (jumlah sample), dan `cacheHitPct`. "
+                "Berdasarkan data JSON berikut, tentukan secara tegas (max 250 kata, bahasa Indonesia):\n"
+                "1) Model terbaik untuk TUGAS HARIAN (hemat tok/unit, sample cukup).\n"
+                "2) Model terbaik untuk TUGAS SULIT / KOMPLEKS (mampu menyelesaikan kerja berat/multi-file dengan rasio tok/unit yang tetap masuk akal).\n"
+                "3) Model yang SEBAIKNYA DIHINDARI karena terlalu boros per unit kerja.\n\n"
                 f"DATA:\n{stats_json}"
             )
             groq_out = call_groq(env["GROQ_API_KEY"], groq_prompt)
@@ -254,8 +255,9 @@ def run_ai_analysis() -> dict:
     if env.get("OPENROUTER_API_KEY"):
         try:
             or_prompt = (
-                "Kamu konsultan prompt engineering & optimasi kuota AI. Dari data berikut, berikan 4 tips konkret "
-                "cara menulis prompt agar hemat token tapi tetap akurat, serta rekomendasi kapan pakai model Flash vs Neon/Hydrogen/Claude.\n\n"
+                "Kamu konsultan optimasi kuota & pemilihan model AI. Dari data pemakaian user ini:\n"
+                "1) Rekomendasikan strategi 3-tier model: Tugas Harian vs Tugas Sulit vs Model yang Dihindari (sebut angka nyata dari data!).\n"
+                "2) Berikan 4 tips & trik prompt paling berdampak berdasarkan contoh prompt boros user.\n\n"
                 f"DATA:\n{stats_json}"
             )
             or_out = call_openrouter(env["OPENROUTER_API_KEY"], or_prompt)
@@ -266,19 +268,32 @@ def run_ai_analysis() -> dict:
 
     # Step 3: Gemini -> Synthesize everything into strict JSON schema
     synthesis_prompt = (
-        "Kamu adalah AI Usage & Cost Optimizer untuk Google Antigravity yang menilai secara ADIL berdasarkan HASIL KERJA.\n"
-        "PENTING: Jangan mencap tugas besar (banyak edit/tulis file/command/output) sebagai boros hanya karena total tokennya besar. "
-        "Gunakan `tokensPerWorkUnit` (token per unit kerja nyata) sebagai patokan utama efisiensi dan Value for Money!\n"
-        "Gabungkan data statistik aktual user DAN insight dari analis lain (jika ada) menjadi JSON valid berbahasa Indonesia.\n"
-        "Format JSON WAJIB persis seperti ini:\n"
+        "Kamu adalah AI Usage & Model Strategist untuk Google Antigravity yang menilai secara ADIL berdasarkan HASIL KERJA.\n"
+        "ATURAN PENTING:\n"
+        "- Jangan memberikan ringkasan generik/normatif! Langsung berikan strategi konkret & tegas berdasarkan angka nyata user.\n"
+        "- Jangan mencap tugas besar (banyak edit/tulis file/command/output) sebagai boros hanya karena total tokennya besar. Gunakan `tokensPerWorkUnit` & `avgWorkUnitsPerPrompt`.\n"
+        "- Perhatikan jumlah `prompts` (sample): prioritaskan model yang punya sample cukup (>=5 prompt) untuk rekomendasi utama, dan beri catatan jika model yang dihindari punya sample kecil.\n\n"
+        "Format JSON WAJIB persis seperti ini (bahasa Indonesia, tajam, langsung to the point):\n"
         "{\n"
-        '  "summary": "Ringkasan eksekutif 2-3 kalimat tentang pola pemakaian user",\n'
-        '  "mostWasteful": {"model": "nama model", "reason": "alasan singkat berdasar angka rata-rata token & tool calls"},\n'
-        '  "mostEconomical": {"model": "nama model", "reason": "alasan singkat berdasar angka rata-rata token & cache"},\n'
-        '  "bestValueForMoney": {"model": "nama model", "reason": "keseimbangan terbaik antara kemampuan dan hemat kuota"},\n'
-        '  "wastefulHabits": ["kebiasaan boros 1 dari data", "kebiasaan boros 2", "kebiasaan boros 3"],\n'
+        '  "summary": "Strategi langsung & tajam (3-4 kalimat): sebutkan model utama untuk tugas harian, kapan wajib naik ke model tugas sulit, model apa yang harus dihindari, dan perkiraan dampak penghematan kuota dari pola user saat ini.",\n'
+        '  "dailyModel": {\n'
+        '    "model": "nama model terbaik untuk tugas harian",\n'
+        '    "reason": "alasan berbasis angka nyata (tok/unit kerja, cache hit %, jumlah prompt)",\n'
+        '    "useWhen": "contoh tugas harian yang paling cocok (misal: bug fix ringan, tanya kode, edit 1-2 file)"\n'
+        '  },\n'
+        '  "complexModel": {\n'
+        '    "model": "nama model terbaik untuk tugas sulit/kompleks",\n'
+        '    "reason": "alasan berbasis hasil kerja nyata (avgWorkUnits, edit/command tinggi, tetap efisien per unit kerja)",\n'
+        '    "useWhen": "contoh tugas sulit yang cocok (misal: arsitektur fitur baru, refactor banyak file, debugging rumit)"\n'
+        '  },\n'
+        '  "avoidModel": {\n'
+        '    "model": "nama model yang sebaiknya dihindari",\n'
+        '    "reason": "alasan konkret kenapa boros (tok/unit kerja jauh lebih tinggi, cache rendah, atau biaya tidak sebanding hasil)",\n'
+        '    "alternative": "model pengganti yang jauh lebih worth it beserta alasannya"\n'
+        '  },\n'
+        '  "wastefulHabits": ["kebiasaan boros spesifik 1 dari data user", "kebiasaan boros 2", "kebiasaan boros 3"],\n'
         '  "tipsAndTricks": [\n'
-        '    {"title": "Judul Tip", "detail": "Penjelasan praktis & contoh cara prompt hemat"},\n'
+        '    {"title": "Judul Tip Konkret", "detail": "Langkah praktis & contoh prompt hemat sesuai kasus user"},\n'
         '    {"title": "Judul Tip 2", "detail": "..."}\n'
         '  ]\n'
         "}\n\n"
@@ -312,18 +327,41 @@ def run_ai_analysis() -> dict:
             pass
 
     if not parsed:
-        # Deterministic fallback if all APIs are offline
+        # Deterministic fallback based on work-adjusted stats if all APIs are offline
         ms = analytics["modelStats"]
-        wasteful = ms[0]["model"] if ms else "-"
-        economical = ms[-1]["model"] if ms else "-"
+        eligible = [m for m in ms if m["prompts"] >= 5] or ms
+        by_eff = sorted(eligible, key=lambda x: x["tokensPerWorkUnit"])
+        by_work = sorted(eligible, key=lambda x: x["avgWorkUnitsPerPrompt"], reverse=True)
+        by_worst = sorted(ms, key=lambda x: x["tokensPerWorkUnit"], reverse=True)
+
+        daily = by_eff[0] if by_eff else {"model": "-", "tokensPerWorkUnit": 0, "cacheHitPct": 0}
+        heavy = by_work[0] if by_work else daily
+        avoid = by_worst[0] if by_worst else {"model": "-", "tokensPerWorkUnit": 0}
+
         parsed = {
-            "summary": "Analisis lokal selesai. Gunakan model Flash untuk tugas ringan dan lakukan /compact saat context >50%.",
-            "mostWasteful": {"model": wasteful, "reason": "Rata-rata token per prompt tertinggi di history kamu."},
-            "mostEconomical": {"model": economical, "reason": "Rata-rata token per prompt paling rendah."},
-            "bestValueForMoney": {"model": "gemini-3.8-flash-high", "reason": "Hemat token per turn namun cukup kuat untuk mayoritas tugas harian."},
+            "summary": (
+                f"Gunakan {daily['model']} sebagai model harian ({daily['tokensPerWorkUnit']:,} tok/unit kerja), "
+                f"naikkan ke {heavy['model']} khusus tugas berat multi-file (rata-rata {heavy.get('avgWorkUnitsPerPrompt', 0)} unit kerja/prompt), "
+                f"dan hindari {avoid['model']} karena biayanya paling tinggi ({avoid['tokensPerWorkUnit']:,} tok/unit kerja)."
+            ),
+            "dailyModel": {
+                "model": daily["model"],
+                "reason": f"Paling efisien ({daily['tokensPerWorkUnit']:,} tok/unit kerja, cache hit {daily['cacheHitPct']}%).",
+                "useWhen": "Coding rutin, tanya jawab cepat, edit 1–3 file, dan iterasi harian.",
+            },
+            "complexModel": {
+                "model": heavy["model"],
+                "reason": f"Mampu menangani beban kerja tertinggi ({heavy.get('avgWorkUnitsPerPrompt', 0)} unit kerja/prompt) dengan biaya {heavy['tokensPerWorkUnit']:,} tok/unit.",
+                "useWhen": "Refactoring besar, bangun fitur end-to-end multi-file, dan debugging kompleks.",
+            },
+            "avoidModel": {
+                "model": avoid["model"],
+                "reason": f"Biaya per unit kerja tertinggi ({avoid['tokensPerWorkUnit']:,} tok/unit kerja).",
+                "alternative": f"Ganti dengan {daily['model']} untuk harian atau {heavy['model']} untuk tugas berat.",
+            },
             "wastefulHabits": [
                 f"Ada {analytics['highContextTurns']} prompt dijalankan saat context window >= 50%.",
-                f"Ada {analytics['heavyAgentLoopTurns']} prompt memicu >= 5 kali pemanggilan model dalam satu giliran.",
+                f"Ada {analytics['heavySpinningLoopTurns']} prompt memicu >= 10x loop model dengan aksi edit/command minim.",
             ],
             "tipsAndTricks": [
                 {"title": "Gunakan /compact secara berkala", "detail": "Saat context >50%, setiap prompt baru ikut mengirim ulang riwayat besar."},
