@@ -1,0 +1,18 @@
+# Secrets & local API keys
+.env
+*.env
+
+# Personal usage history & generated runtime files
+history.jsonl
+history_data.js
+ai_insights.json
+ai_insights.js
+
+# Python cache
+__pycache__/
+*.pyc
+*.pyo
+
+# OS files
+.DS_Store
+Thumbs.db

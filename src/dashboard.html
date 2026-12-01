@@ -1,0 +1,1135 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Antigravity Prompt Usage & Cost Analyzer</title>
+  <style>
+    :root {
+      --bg: #0b1120;
+      --surface: #131c31;
+      --surface-2: #1a2640;
+      --border: #26354f;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --green: #34d399;
+      --amber: #fbbf24;
+      --red: #f87171;
+      --purple: #a78bfa;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* Sticky Top Nav */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      background: #0b1120;
+      border-bottom: 1px solid var(--border);
+      padding: 14px 24px;
+    }
+    .topbar-inner {
+      max-width: 1280px;
+      margin: 0 auto;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+    .brand h1 { font-size: 1.2rem; font-weight: 700; letter-spacing: -0.01em; }
+    .brand .subtitle { color: var(--muted); font-size: 0.8rem; }
+
+    .nav-tabs {
+      display: flex;
+      gap: 6px;
+      background: var(--surface);
+      padding: 4px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+    }
+    .tab-btn {
+      background: transparent;
+      border: none;
+      color: var(--muted);
+      padding: 7px 14px;
+      border-radius: 7px;
+      cursor: pointer;
+      font-size: 0.84rem;
+      font-weight: 500;
+      transition: background-color 0.15s ease, color 0.15s ease;
+    }
+    .tab-btn:hover { color: var(--text); }
+    .tab-btn.active {
+      background: var(--accent);
+      color: #0b1120;
+      font-weight: 600;
+    }
+
+    .btn {
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--border);
+      padding: 7px 13px;
+      border-radius: 8px;
+      cursor: pointer;
+      font-size: 0.83rem;
+      transition: border-color 0.15s ease;
+    }
+    .btn:hover { border-color: var(--accent); }
+    .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+    .container { max-width: 1280px; margin: 0 auto; padding: 22px 24px 40px; }
+    .tab-panel { display: none; }
+    .tab-panel.active { display: block; }
+
+    /* Grids & Cards */
+    .grid-4 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+      gap: 14px;
+      margin-bottom: 22px;
+    }
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+      gap: 14px;
+      margin-bottom: 20px;
+    }
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(380px, 1fr));
+      gap: 16px;
+      margin-bottom: 22px;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 18px;
+    }
+    .card-label {
+      color: var(--muted);
+      font-size: 0.74rem;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      font-weight: 600;
+    }
+    .card-value { font-size: 1.6rem; font-weight: 700; margin: 6px 0 4px; }
+    .card-sub { color: var(--muted); font-size: 0.82rem; }
+    .progress-track {
+      height: 7px;
+      background: #0b1120;
+      border-radius: 999px;
+      overflow: hidden;
+      margin-top: 10px;
+    }
+    .progress-fill { height: 100%; border-radius: 999px; }
+
+    .section-title {
+      font-size: 1.05rem;
+      font-weight: 600;
+      margin-bottom: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    /* AI Summary Banner */
+    .ai-banner {
+      background: var(--surface-2);
+      border: 1px solid #2e4568;
+      border-left: 4px solid var(--accent);
+      border-radius: 12px;
+      padding: 16px 18px;
+      margin-bottom: 18px;
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+    .provider-tags { display: flex; gap: 6px; flex-wrap: wrap; }
+
+    /* Tips & Habits */
+    .tip-item {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 14px;
+      margin-bottom: 10px;
+    }
+    .tip-item:last-child { margin-bottom: 0; }
+    .tip-title { font-weight: 600; color: var(--accent); margin-bottom: 3px; font-size: 0.9rem; }
+    .tip-detail { color: var(--muted); font-size: 0.84rem; }
+
+    .habit-list { list-style: none; }
+    .habit-list li {
+      padding: 10px 12px;
+      background: rgba(248, 113, 113, 0.08);
+      border-left: 3px solid var(--red);
+      border-radius: 6px;
+      margin-bottom: 8px;
+      font-size: 0.85rem;
+    }
+    .habit-list li:last-child { margin-bottom: 0; }
+
+    /* Controls & Tables */
+    .controls {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-bottom: 14px;
+      align-items: center;
+    }
+    .pill {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--muted);
+      padding: 6px 13px;
+      border-radius: 999px;
+      cursor: pointer;
+      font-size: 0.82rem;
+    }
+    .pill.active { background: var(--accent); color: #0b1120; border-color: var(--accent); font-weight: 600; }
+    .search-box {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 7px 13px;
+      border-radius: 8px;
+      min-width: 240px;
+      margin-left: auto;
+      font-size: 0.85rem;
+      outline: none;
+    }
+    .search-box:focus { border-color: var(--accent); }
+    select.per-page {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 6px 10px;
+      border-radius: 8px;
+      font-size: 0.82rem;
+    }
+
+    .table-wrap {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      overflow-x: auto;
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 0.84rem; }
+    th, td { padding: 10px 14px; text-align: left; border-bottom: 1px solid var(--border); vertical-align: middle; }
+    th {
+      color: var(--muted);
+      font-weight: 600;
+      font-size: 0.74rem;
+      text-transform: uppercase;
+      background: #101829;
+      white-space: nowrap;
+    }
+    th.sortable {
+      cursor: pointer;
+      user-select: none;
+      transition: color 0.12s ease;
+    }
+    th.sortable:hover { color: var(--text); }
+    th.sortable.active { color: var(--accent); }
+    .sort-arrow { display: inline-block; margin-left: 4px; font-size: 0.7rem; opacity: 0.55; }
+    th.sortable.active .sort-arrow { opacity: 1; }
+    .filter-select {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 6px 10px;
+      border-radius: 8px;
+      font-size: 0.82rem;
+      max-width: 210px;
+    }
+    .toggle-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.82rem;
+      color: var(--muted);
+      cursor: pointer;
+    }
+    tbody tr { content-visibility: auto; contain-intrinsic-size: 44px; }
+    tbody tr:hover td { background: rgba(56, 189, 248, 0.05); }
+    tbody tr:last-child td { border-bottom: none; }
+
+    .badge {
+      display: inline-block;
+      padding: 2px 9px;
+      border-radius: 999px;
+      font-size: 0.73rem;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    .badge-App { background: rgba(56, 189, 248, 0.16); color: var(--accent); }
+    .badge-IDE { background: rgba(167, 139, 250, 0.16); color: var(--purple); }
+    .badge-CLI { background: rgba(52, 211, 153, 0.16); color: var(--green); }
+    .badge-Unknown { background: rgba(148, 163, 184, 0.16); color: var(--muted); }
+    .badge-hemat { background: rgba(52, 211, 153, 0.16); color: var(--green); }
+    .badge-value { background: rgba(56, 189, 248, 0.16); color: var(--accent); }
+    .badge-sedang { background: rgba(251, 191, 36, 0.16); color: var(--amber); }
+    .badge-boros { background: rgba(248, 113, 113, 0.16); color: var(--red); }
+
+    .prompt-cell {
+      max-width: 340px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      cursor: pointer;
+    }
+    .prompt-cell:hover { color: var(--accent); }
+
+    .ctx-bar { display: flex; align-items: center; gap: 8px; min-width: 115px; }
+    .ctx-mini { flex: 1; height: 6px; background: #0b1120; border-radius: 99px; overflow: hidden; }
+    .ctx-mini-fill { height: 100%; border-radius: 99px; }
+
+    .pagination {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-top: 14px;
+      flex-wrap: wrap;
+      gap: 10px;
+      color: var(--muted);
+      font-size: 0.83rem;
+    }
+    .page-btns { display: flex; gap: 6px; align-items: center; }
+
+    code { background: #0b1120; padding: 2px 6px; border-radius: 4px; font-size: 0.82em; }
+    .empty { text-align: center; padding: 36px; color: var(--muted); }
+
+    /* Modal for full prompt view */
+    .modal-backdrop {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.65);
+      z-index: 50;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      max-width: 640px;
+      width: 100%;
+      padding: 20px;
+    }
+    .modal-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+    .modal-body {
+      background: #0b1120;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 14px;
+      font-size: 0.88rem;
+      white-space: pre-wrap;
+      word-break: break-word;
+      max-height: 55vh;
+      overflow-y: auto;
+    }
+
+    footer { margin-top: 28px; color: var(--muted); font-size: 0.8rem; border-top: 1px solid var(--border); padding-top: 14px; }
+
+    @media (max-width: 680px) {
+      .grid-2 { grid-template-columns: 1fr; }
+      .search-box { margin-left: 0; width: 100%; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <h1>Antigravity Prompt Usage &amp; Efficiency</h1>
+        <div class="subtitle" id="updatedAt">Memuat data...</div>
+      </div>
+
+      <nav class="nav-tabs" role="tablist">
+        <button class="tab-btn active" data-tab="overview">Overview &amp; AI Tips</button>
+        <button class="tab-btn" data-tab="models">Model &amp; Top Boros</button>
+        <button class="tab-btn" data-tab="history">History (<span id="tabHistoryCount">0</span>)</button>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- TAB 1: OVERVIEW & AI INSIGHTS -->
+    <section id="tab-overview" class="tab-panel active">
+      <div class="grid-4">
+        <div class="card">
+          <div class="card-label">Rolling 5-Hour Usage (Estimasi)</div>
+          <div class="card-value" id="val5h">0%</div>
+          <div class="card-sub" id="sub5h">0 / 5.00M tokens</div>
+          <div class="progress-track"><div class="progress-fill" id="bar5h" style="width:0%"></div></div>
+        </div>
+        <div class="card">
+          <div class="card-label">Pemakaian Hari Ini</div>
+          <div class="card-value" id="valToday">0%</div>
+          <div class="card-sub" id="subToday">0 / 20.00M tokens</div>
+          <div class="progress-track"><div class="progress-fill" id="barToday" style="width:0%"></div></div>
+        </div>
+        <div class="card">
+          <div class="card-label">Total Prompt Tercatat</div>
+          <div class="card-value" id="valPrompts">0</div>
+          <div class="card-sub" id="subSurfaces">App: 0 · IDE: 0 · CLI: 0</div>
+        </div>
+        <div class="card">
+          <div class="card-label">Efisiensi Prompt Cache</div>
+          <div class="card-value" id="valCache">0%</div>
+          <div class="card-sub" id="subCache">0 cached tokens</div>
+        </div>
+      </div>
+
+      <div class="ai-banner">
+        <div style="flex:1; min-width:260px;">
+          <div class="card-label" style="color:var(--accent);">Ringkasan Analisa AI</div>
+          <p id="aiSummary" style="margin-top:6px; font-size:0.93rem;">Belum ada analisa AI. Jalankan <code>python view_history.py --analyze</code>.</p>
+        </div>
+        <div class="provider-tags" id="aiProviders"></div>
+      </div>
+
+      <div class="grid-3">
+        <div class="card" style="border-color: rgba(248, 113, 113, 0.35);">
+          <div class="card-label" style="color:var(--red);">Model Paling Boros</div>
+          <div class="card-value" style="font-size:1.18rem;" id="aiWastefulModel">-</div>
+          <div class="card-sub" id="aiWastefulReason">-</div>
+        </div>
+        <div class="card" style="border-color: rgba(52, 211, 153, 0.35);">
+          <div class="card-label" style="color:var(--green);">Model Paling Hemat</div>
+          <div class="card-value" style="font-size:1.18rem;" id="aiEconomicalModel">-</div>
+          <div class="card-sub" id="aiEconomicalReason">-</div>
+        </div>
+        <div class="card" style="border-color: rgba(56, 189, 248, 0.35);">
+          <div class="card-label" style="color:var(--accent);">Best Value for Money</div>
+          <div class="card-value" style="font-size:1.18rem;" id="aiValueModel">-</div>
+          <div class="card-sub" id="aiValueReason">-</div>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <div class="section-title">Kebiasaan Boros yang Terdeteksi</div>
+          <ul class="habit-list" id="aiHabits"></ul>
+        </div>
+        <div class="card">
+          <div class="section-title">Tips &amp; Trik Prompt Hemat Kuota</div>
+          <div id="aiTips"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: MODEL LEADERBOARD & TOP BOROS -->
+    <section id="tab-models" class="tab-panel">
+      <div class="section-title">
+        <span>Perbandingan Efisiensi Model (Value for Money Leaderboard)</span>
+        <label class="toggle-label">
+          <input type="checkbox" id="hideSmallSample" /> Sembunyikan sample &lt; 5 prompt
+        </label>
+      </div>
+      <div class="table-wrap" style="margin-bottom:24px;">
+        <table>
+          <thead>
+            <tr>
+              <th class="sortable" data-msort="model">Model <span class="sort-arrow">⇅</span></th>
+              <th class="sortable" data-msort="prompts">Jumlah Prompt <span class="sort-arrow">⇅</span></th>
+              <th class="sortable active" data-msort="avgBill">Rata-rata Token / Prompt <span class="sort-arrow">▲</span></th>
+              <th class="sortable" data-msort="avgCalls">Rata-rata Loop <span class="sort-arrow">⇅</span></th>
+              <th class="sortable" data-msort="cacheHit">Cache Hit % <span class="sort-arrow">⇅</span></th>
+              <th class="sortable" data-msort="billable">Total Token Baru <span class="sort-arrow">⇅</span></th>
+              <th>Status Efisiensi</th>
+            </tr>
+          </thead>
+          <tbody id="modelLeaderboard"></tbody>
+        </table>
+      </div>
+
+      <div class="section-title">
+        <span>Top 5 Prompt Paling Boros Token</span>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Waktu</th>
+              <th>Surface</th>
+              <th>Model</th>
+              <th>Prompt (klik untuk baca penuh)</th>
+              <th>Token Baru (In+Out)</th>
+              <th>Calls</th>
+              <th>Context %</th>
+            </tr>
+          </thead>
+          <tbody id="topExpensiveBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- TAB 3: HISTORY TABLE (PAGINATED + SORT & FILTER) -->
+    <section id="tab-history" class="tab-panel">
+      <div class="controls">
+        <button class="pill active" data-surface="ALL">Semua</button>
+        <button class="pill" data-surface="App">App</button>
+        <button class="pill" data-surface="IDE">IDE</button>
+        <button class="pill" data-surface="CLI">CLI</button>
+
+        <select class="filter-select" id="modelFilter" title="Filter Model">
+          <option value="ALL">Semua Model</option>
+        </select>
+
+        <select class="filter-select" id="periodFilter" title="Filter Rentang Waktu">
+          <option value="ALL">Semua Waktu</option>
+          <option value="5h">5 Jam Terakhir</option>
+          <option value="today">Hari Ini</option>
+          <option value="7d">7 Hari Terakhir</option>
+          <option value="30d">30 Hari Terakhir</option>
+        </select>
+
+        <select class="filter-select" id="effFilter" title="Filter Efisiensi Prompt">
+          <option value="ALL">Semua Efisiensi</option>
+          <option value="1">Sangat Hemat (&lt;15k)</option>
+          <option value="2">Hemat (15k–50k)</option>
+          <option value="3">Agak Boros (50k–150k)</option>
+          <option value="4">Boros (&ge;150k)</option>
+        </select>
+
+        <select class="per-page" id="perPageSelect" title="Baris per halaman">
+          <option value="25" selected>25 / hal</option>
+          <option value="50">50 / hal</option>
+          <option value="100">100 / hal</option>
+        </select>
+
+        <input type="search" class="search-box" id="searchInput" placeholder="Cari prompt atau model..." />
+        <button class="btn" id="resetFilters" title="Reset semua filter &amp; sort">Reset</button>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th class="sortable active" data-hsort="ts">Waktu <span class="sort-arrow">▼</span></th>
+              <th class="sortable" data-hsort="surface">Surface <span class="sort-arrow">⇅</span></th>
+              <th class="sortable" data-hsort="model">Model <span class="sort-arrow">⇅</span></th>
+              <th>Prompt (klik untuk detail)</th>
+              <th class="sortable" data-hsort="billableTokens">Token Baru (In+Out) <span class="sort-arrow">⇅</span></th>
+              <th class="sortable" data-hsort="cacheReadTokens">Cache Read <span class="sort-arrow">⇅</span></th>
+              <th class="sortable" data-hsort="contextPct">Context Window <span class="sort-arrow">⇅</span></th>
+              <th class="sortable" data-hsort="turnBudgetPct">% Budget 5-Jam <span class="sort-arrow">⇅</span></th>
+              <th class="sortable" data-hsort="effRank">Efisiensi <span class="sort-arrow">⇅</span></th>
+            </tr>
+          </thead>
+          <tbody id="historyBody"></tbody>
+        </table>
+      </div>
+
+      <div class="pagination">
+        <span id="pageInfo">Menampilkan 0 - 0 dari 0</span>
+        <div class="page-btns">
+          <button class="btn" id="prevPage">← Sebelumnya</button>
+          <span id="pageNum">Hal 1 / 1</span>
+          <button class="btn" id="nextPage">Berikutnya →</button>
+        </div>
+      </div>
+    </section>
+
+    <footer>
+      <strong>Context Window %</strong> dihitung eksak dari <code>transcript.jsonl</code>.
+      Update analisa AI (Gemini + Groq + OpenRouter): <code>python "%USERPROFILE%\.gemini\config\prompt-usage-tracker\view_history.py" --analyze</code>
+    </footer>
+  </main>
+
+  <!-- Modal Detail Prompt -->
+  <div class="modal-backdrop" id="promptModal">
+    <div class="modal">
+      <div class="modal-header">
+        <strong id="modalTitle">Detail Prompt</strong>
+        <button class="btn" id="closeModal">Tutup</button>
+      </div>
+      <div class="card-sub" id="modalMeta" style="margin-bottom:10px;"></div>
+      <div class="modal-body" id="modalBody"></div>
+    </div>
+  </div>
+
+  <script src="history_data.js"></script>
+  <script src="ai_insights.js"></script>
+  <script>
+    const rawData = window.ANTIGRAVITY_USAGE_DATA || { records: [], settings: {}, updatedAt: null };
+    let aiData = window.ANTIGRAVITY_AI_INSIGHTS || null;
+    const settings = rawData.settings || {};
+    const budget5h = settings.five_hour_token_budget || 5000000;
+    const budgetDay = settings.daily_token_budget || 20000000;
+
+    function classifyPrompt(r) {
+      const b = Number(r.billableTokens || 0);
+      if (b < 15000) return { rank: 1, label: "Sangat Hemat", cls: "badge-hemat" };
+      if (b < 50000) return { rank: 2, label: "Hemat", cls: "badge-value" };
+      if (b < 150000) return { rank: 3, label: "Agak Boros", cls: "badge-sedang" };
+      return { rank: 4, label: "Boros", cls: "badge-boros" };
+    }
+
+    // Pre-index records once for fast filtering & sorting (exclude 0-token legacy records)
+    const records = [...(rawData.records || [])]
+      .filter(r => (r.totalTokens || 0) > 0 || (r.billableTokens || 0) > 0)
+      .reverse()
+      .map((r, idx) => {
+        const eff = classifyPrompt(r);
+        return {
+          ...r,
+          _idx: idx,
+          _ts: Date.parse(r.timestamp) || 0,
+          effRank: eff.rank,
+          _effLabel: eff.label,
+          _effCls: eff.cls,
+          _search: `${r.prompt || ""} ${r.model || ""} ${r.surface || ""} ${eff.label}`.toLowerCase()
+        };
+      });
+
+    let activeSurface = "ALL";
+    let activeModel = "ALL";
+    let activePeriod = "ALL";
+    let activeEff = "ALL";
+    let searchTerm = "";
+    let histSortKey = "ts";
+    let histSortDir = "desc";
+    let currentPage = 1;
+    let perPage = 25;
+    let filteredCache = records;
+    let renderedTabs = { overview: false, models: false, history: false };
+
+    let modelListCache = [];
+    let modelSortKey = "avgBill";
+    let modelSortDir = "asc";
+    let hideSmallSample = false;
+
+    // Populate model filter dropdown
+    (function populateModelFilter() {
+      const select = document.getElementById("modelFilter");
+      const uniqueModels = Array.from(new Set(records.map(r => r.model || "unknown"))).sort((a, b) => {
+        if (a === "unknown") return 1;
+        if (b === "unknown") return -1;
+        return a.localeCompare(b);
+      });
+      const knownOpt = document.createElement("option");
+      knownOpt.value = "KNOWN";
+      knownOpt.textContent = "Hanya Model Teridentifikasi";
+      select.appendChild(knownOpt);
+      for (const m of uniqueModels) {
+        const opt = document.createElement("option");
+        opt.value = m;
+        opt.textContent = m;
+        select.appendChild(opt);
+      }
+    })();
+
+    function fmtNum(n) {
+      if (n >= 1e6) return (n / 1e6).toFixed(2) + "M";
+      if (n >= 1e3) return (n / 1e3).toFixed(1) + "k";
+      return String(n || 0);
+    }
+
+    function fmtTime(ts) {
+      if (!ts) return "-";
+      const d = new Date(ts);
+      if (isNaN(d)) return ts;
+      return d.toLocaleString("id-ID", {
+        day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", second: "2-digit"
+      });
+    }
+
+    function colorForPct(pct) {
+      if (pct >= 80) return "var(--red)";
+      if (pct >= 50) return "var(--amber)";
+      return "var(--green)";
+    }
+
+    function escapeHtml(s) {
+      return String(s || "").replace(/[&<>"']/g, c => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+      }[c]));
+    }
+
+    function openPromptModal(rec) {
+      document.getElementById("modalTitle").textContent = `${rec.surface || "-"} · ${rec.model || "unknown"}`;
+      document.getElementById("modalMeta").textContent =
+        `${fmtTime(rec.timestamp)} · Token Baru: ${fmtNum(rec.billableTokens)} · Cache: ${fmtNum(rec.cacheReadTokens)} · Calls: ${rec.modelCalls || 0}x`;
+      document.getElementById("modalBody").textContent = rec.prompt || "(tanpa teks)";
+      document.getElementById("promptModal").classList.add("open");
+    }
+
+    document.getElementById("closeModal").addEventListener("click", () => {
+      document.getElementById("promptModal").classList.remove("open");
+    });
+    document.getElementById("promptModal").addEventListener("click", e => {
+      if (e.target.id === "promptModal") e.target.classList.remove("open");
+    });
+
+    function renderOverview() {
+      if (renderedTabs.overview) return;
+      renderedTabs.overview = true;
+
+      document.getElementById("updatedAt").textContent =
+        rawData.updatedAt ? `Update: ${fmtTime(rawData.updatedAt)}` : "Belum ada data.";
+      document.getElementById("tabHistoryCount").textContent = records.length;
+
+      const now = Date.now();
+      const cutoff5h = now - 5 * 3600 * 1000;
+      const startToday = new Date(); startToday.setHours(0, 0, 0, 0);
+      const startTodayMs = startToday.getTime();
+
+      let bill5h = 0, cnt5h = 0, billDay = 0, cntDay = 0;
+      let totalIn = 0, totalCache = 0;
+      const surf = { App: 0, IDE: 0, CLI: 0 };
+
+      for (let i = 0; i < records.length; i++) {
+        const r = records[i];
+        const t = Date.parse(r.timestamp);
+        const b = r.billableTokens || 0;
+        totalIn += (r.inputTokens || 0);
+        totalCache += (r.cacheReadTokens || 0);
+        if (surf[r.surface] !== undefined) surf[r.surface]++;
+        if (!isNaN(t)) {
+          if (t >= cutoff5h) { bill5h += b; cnt5h++; }
+          if (t >= startTodayMs) { billDay += b; cntDay++; }
+        }
+      }
+
+      const pct5h = Math.min(100, (bill5h / budget5h) * 100);
+      const pctDay = Math.min(100, (billDay / budgetDay) * 100);
+      const cacheHit = (totalIn + totalCache) > 0 ? (totalCache / (totalIn + totalCache)) * 100 : 0;
+
+      document.getElementById("val5h").textContent = ((bill5h / budget5h) * 100).toFixed(2) + "%";
+      document.getElementById("sub5h").textContent = `${fmtNum(bill5h)} / ${fmtNum(budget5h)} tokens · ${cnt5h} prompt`;
+      document.getElementById("bar5h").style.width = pct5h + "%";
+      document.getElementById("bar5h").style.background = colorForPct(pct5h);
+
+      document.getElementById("valToday").textContent = ((billDay / budgetDay) * 100).toFixed(2) + "%";
+      document.getElementById("subToday").textContent = `${fmtNum(billDay)} / ${fmtNum(budgetDay)} tokens · ${cntDay} prompt`;
+      document.getElementById("barToday").style.width = pctDay + "%";
+      document.getElementById("barToday").style.background = colorForPct(pctDay);
+
+      document.getElementById("valPrompts").textContent = records.length;
+      document.getElementById("subSurfaces").textContent = `App: ${surf.App} · IDE: ${surf.IDE} · CLI: ${surf.CLI}`;
+
+      document.getElementById("valCache").textContent = cacheHit.toFixed(1) + "%";
+      document.getElementById("subCache").textContent = `${fmtNum(totalCache)} cached tokens`;
+
+      if (aiData && aiData.insights) {
+        const ins = aiData.insights;
+        document.getElementById("aiSummary").textContent = ins.summary || "-";
+        const provs = aiData.providersUsed || [];
+        document.getElementById("aiProviders").innerHTML =
+          provs.map(p => `<span class="badge badge-value">${escapeHtml(p)}</span>`).join("") +
+          (aiData.generatedAt ? `<span class="badge badge-Unknown">${escapeHtml(fmtTime(aiData.generatedAt))}</span>` : "");
+
+        document.getElementById("aiWastefulModel").textContent = ins.mostWasteful?.model || "-";
+        document.getElementById("aiWastefulReason").textContent = ins.mostWasteful?.reason || "-";
+        document.getElementById("aiEconomicalModel").textContent = ins.mostEconomical?.model || "-";
+        document.getElementById("aiEconomicalReason").textContent = ins.mostEconomical?.reason || "-";
+        document.getElementById("aiValueModel").textContent = ins.bestValueForMoney?.model || "-";
+        document.getElementById("aiValueReason").textContent = ins.bestValueForMoney?.reason || "-";
+
+        document.getElementById("aiHabits").innerHTML =
+          (ins.wastefulHabits || []).map(h => `<li>${escapeHtml(h)}</li>`).join("") ||
+          `<li>Belum ada kebiasaan boros terdeteksi.</li>`;
+
+        document.getElementById("aiTips").innerHTML =
+          (ins.tipsAndTricks || []).map(t => `
+            <div class="tip-item">
+              <div class="tip-title">${escapeHtml(t.title)}</div>
+              <div class="tip-detail">${escapeHtml(t.detail)}</div>
+            </div>
+          `).join("") || `<div class="card-sub">Belum ada tips tersedia.</div>`;
+      }
+    }
+
+    function renderModelLeaderboardRows() {
+      const tbody = document.getElementById("modelLeaderboard");
+      const filtered = hideSmallSample ? modelListCache.filter(d => d.prompts >= 5) : [...modelListCache];
+      if (!filtered.length) {
+        tbody.innerHTML = `<tr><td colspan="7" class="empty">Belum ada data model yang cocok.</td></tr>`;
+        return;
+      }
+
+      const dir = modelSortDir === "asc" ? 1 : -1;
+      filtered.sort((a, b) => {
+        if (modelSortKey === "model") return dir * a.model.localeCompare(b.model);
+        return dir * ((a[modelSortKey] || 0) - (b[modelSortKey] || 0));
+      });
+
+      document.querySelectorAll("th[data-msort]").forEach(th => {
+        const key = th.dataset.msort;
+        const arrow = th.querySelector(".sort-arrow");
+        if (key === modelSortKey) {
+          th.classList.add("active");
+          if (arrow) arrow.textContent = modelSortDir === "asc" ? "▲" : "▼";
+        } else {
+          th.classList.remove("active");
+          if (arrow) arrow.textContent = "⇅";
+        }
+      });
+
+      const maxAvg = Math.max(...modelListCache.map(x => x.avgBill), 1);
+      const minAvgEligible = Math.min(...modelListCache.filter(x => x.prompts >= 5).map(x => x.avgBill), Infinity);
+      tbody.innerHTML = filtered.map(d => {
+        let badge = `<span class="badge badge-sedang">Moderat</span>`;
+        if (d.prompts < 5) badge = `<span class="badge badge-Unknown">Sample Sedikit (${d.prompts})</span>`;
+        else if (d.avgBill === minAvgEligible) badge = `<span class="badge badge-hemat">Paling Hemat</span>`;
+        else if (d.model.includes("flash") || d.avgBill <= maxAvg * 0.45) badge = `<span class="badge badge-value">Value for Money</span>`;
+        else if (d.avgBill >= maxAvg * 0.7) badge = `<span class="badge badge-boros">Paling Boros</span>`;
+
+        const barW = Math.min(100, (d.avgBill / maxAvg) * 100);
+        return `
+          <tr>
+            <td><code>${escapeHtml(d.model)}</code></td>
+            <td>${d.prompts}</td>
+            <td>
+              <div class="ctx-bar">
+                <div class="ctx-mini"><div class="ctx-mini-fill" style="width:${barW}%;background:${d.avgBill >= maxAvg * 0.7 ? 'var(--red)' : 'var(--accent)'}"></div></div>
+                <strong>${fmtNum(Math.round(d.avgBill))}</strong>
+              </div>
+            </td>
+            <td>${d.avgCalls.toFixed(1)}x</td>
+            <td>${d.cacheHit.toFixed(1)}%</td>
+            <td>${fmtNum(d.billable)}</td>
+            <td>${badge}</td>
+          </tr>
+        `;
+      }).join("");
+    }
+
+    function renderModels() {
+      if (renderedTabs.models) return;
+      renderedTabs.models = true;
+
+      const map = {};
+      for (let i = 0; i < records.length; i++) {
+        const r = records[i];
+        const m = r.model || "unknown";
+        if (m === "unknown") continue;
+        if (!map[m]) map[m] = { model: m, prompts: 0, billable: 0, input: 0, cache: 0, calls: 0 };
+        map[m].prompts++;
+        map[m].billable += (r.billableTokens || 0);
+        map[m].input += (r.inputTokens || 0);
+        map[m].cache += (r.cacheReadTokens || 0);
+        map[m].calls += (r.modelCalls || 0);
+      }
+
+      modelListCache = Object.values(map).map(d => {
+        const avgBill = d.billable / d.prompts;
+        const avgCalls = d.calls / d.prompts;
+        const cacheHit = (d.input + d.cache) > 0 ? (d.cache / (d.input + d.cache)) * 100 : 0;
+        return { ...d, avgBill, avgCalls, cacheHit };
+      });
+
+      renderModelLeaderboardRows();
+
+      const top5 = [...records]
+        .filter(r => (r.billableTokens || 0) > 0)
+        .sort((a, b) => (b.billableTokens || 0) - (a.billableTokens || 0))
+        .slice(0, 5);
+
+      const topBody = document.getElementById("topExpensiveBody");
+      topBody.innerHTML = top5.length ? top5.map(r => `
+        <tr>
+          <td>${escapeHtml(fmtTime(r.timestamp))}</td>
+          <td><span class="badge badge-${escapeHtml(r.surface)}">${escapeHtml(r.surface)}</span></td>
+          <td><code>${escapeHtml(r.model)}</code></td>
+          <td class="prompt-cell" data-idx="${r._idx}">${escapeHtml(r.prompt || "(tanpa teks)")}</td>
+          <td><strong style="color:var(--red)">${fmtNum(r.billableTokens)}</strong></td>
+          <td>${r.modelCalls || 0}x</td>
+          <td>${Number(r.contextPct || 0).toFixed(1)}%</td>
+        </tr>
+      `).join("") : `<tr><td colspan="7" class="empty">Belum ada data prompt.</td></tr>`;
+    }
+
+    function applyFilter() {
+      const now = Date.now();
+      let minTs = 0;
+      if (activePeriod === "5h") minTs = now - 5 * 3600 * 1000;
+      else if (activePeriod === "today") {
+        const d = new Date(); d.setHours(0, 0, 0, 0);
+        minTs = d.getTime();
+      } else if (activePeriod === "7d") minTs = now - 7 * 86400 * 1000;
+      else if (activePeriod === "30d") minTs = now - 30 * 86400 * 1000;
+
+      filteredCache = records.filter(r => {
+        if (activeSurface !== "ALL" && r.surface !== activeSurface) return false;
+        const m = r.model || "unknown";
+        if (activeModel === "KNOWN" && m === "unknown") return false;
+        if (activeModel !== "ALL" && activeModel !== "KNOWN" && m !== activeModel) return false;
+        if (activeEff !== "ALL" && String(r.effRank) !== activeEff) return false;
+        if (minTs > 0 && r._ts < minTs) return false;
+        if (searchTerm && !r._search.includes(searchTerm)) return false;
+        return true;
+      });
+
+      const dir = histSortDir === "asc" ? 1 : -1;
+      filteredCache.sort((a, b) => {
+        if (histSortKey === "ts") return dir * (a._ts - b._ts);
+        if (histSortKey === "surface" || histSortKey === "model") {
+          return dir * String(a[histSortKey] || "").localeCompare(String(b[histSortKey] || ""));
+        }
+        return dir * ((Number(a[histSortKey]) || 0) - (Number(b[histSortKey]) || 0));
+      });
+
+      document.querySelectorAll("th[data-hsort]").forEach(th => {
+        const key = th.dataset.hsort;
+        const arrow = th.querySelector(".sort-arrow");
+        if (key === histSortKey) {
+          th.classList.add("active");
+          if (arrow) arrow.textContent = histSortDir === "asc" ? "▲" : "▼";
+        } else {
+          th.classList.remove("active");
+          if (arrow) arrow.textContent = "⇅";
+        }
+      });
+
+      currentPage = 1;
+      renderHistoryPage();
+    }
+
+    function renderHistoryPage() {
+      const total = filteredCache.length;
+      const totalPages = Math.max(1, Math.ceil(total / perPage));
+      if (currentPage > totalPages) currentPage = totalPages;
+
+      const start = (currentPage - 1) * perPage;
+      const end = Math.min(total, start + perPage);
+      const slice = filteredCache.slice(start, end);
+
+      document.getElementById("pageInfo").textContent =
+        total ? `Menampilkan ${start + 1}–${end} dari ${total} prompt` : "Tidak ada data cocok";
+      document.getElementById("pageNum").textContent = `Hal ${currentPage} / ${totalPages}`;
+      document.getElementById("prevPage").disabled = currentPage <= 1;
+      document.getElementById("nextPage").disabled = currentPage >= totalPages;
+
+      const tbody = document.getElementById("historyBody");
+      if (!slice.length) {
+        tbody.innerHTML = `<tr><td colspan="9" class="empty">Belum ada history prompt yang cocok.</td></tr>`;
+        return;
+      }
+
+      tbody.innerHTML = slice.map(r => {
+        const ctxPct = Number(r.contextPct || 0);
+        const ctxCol = colorForPct(ctxPct);
+        const turnPct = Number(r.turnBudgetPct || 0);
+        const effTip = `${fmtNum(r.billableTokens)} token baru · ${r.modelCalls || 0}x loop`;
+        return `
+          <tr>
+            <td>${escapeHtml(fmtTime(r.timestamp))}</td>
+            <td><span class="badge badge-${escapeHtml(r.surface)}">${escapeHtml(r.surface)}</span></td>
+            <td><code>${escapeHtml(r.model)}</code></td>
+            <td class="prompt-cell" data-idx="${r._idx}">${escapeHtml(r.prompt || "(tanpa teks)")}</td>
+            <td><strong>${fmtNum(r.billableTokens)}</strong> <span style="color:var(--muted)">(${fmtNum(r.inputTokens)}+${fmtNum(r.outputTokens)})</span></td>
+            <td>${fmtNum(r.cacheReadTokens)}</td>
+            <td>
+              <div class="ctx-bar">
+                <div class="ctx-mini"><div class="ctx-mini-fill" style="width:${Math.min(100, ctxPct)}%;background:${ctxCol}"></div></div>
+                <span>${ctxPct.toFixed(1)}%</span>
+              </div>
+            </td>
+            <td>+${turnPct.toFixed(3)}%</td>
+            <td><span class="badge ${r._effCls}" title="${escapeHtml(effTip)}">${escapeHtml(r._effLabel)}</span></td>
+          </tr>
+        `;
+      }).join("");
+    }
+
+    // Event delegation for clicking any prompt cell to open modal
+    document.addEventListener("click", e => {
+      const cell = e.target.closest(".prompt-cell");
+      if (cell && cell.dataset.idx !== undefined) {
+        const rec = records[Number(cell.dataset.idx)];
+        if (rec) openPromptModal(rec);
+      }
+    });
+
+    // Tab switching
+    document.querySelectorAll(".tab-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
+        document.querySelectorAll(".tab-panel").forEach(p => p.classList.remove("active"));
+        btn.classList.add("active");
+        const tab = btn.dataset.tab;
+        document.getElementById("tab-" + tab).classList.add("active");
+        if (tab === "models") renderModels();
+        if (tab === "history" && !renderedTabs.history) {
+          renderedTabs.history = true;
+          applyFilter();
+        }
+      });
+    });
+
+    // Model leaderboard sort & filter
+    document.querySelectorAll("th[data-msort]").forEach(th => {
+      th.addEventListener("click", () => {
+        const key = th.dataset.msort;
+        if (modelSortKey === key) {
+          modelSortDir = modelSortDir === "asc" ? "desc" : "asc";
+        } else {
+          modelSortKey = key;
+          modelSortDir = key === "model" ? "asc" : "desc";
+        }
+        renderModelLeaderboardRows();
+      });
+    });
+
+    document.getElementById("hideSmallSample").addEventListener("change", e => {
+      hideSmallSample = e.target.checked;
+      renderModelLeaderboardRows();
+    });
+
+    // History sort & filter controls
+    document.querySelectorAll("th[data-hsort]").forEach(th => {
+      th.addEventListener("click", () => {
+        const key = th.dataset.hsort;
+        if (histSortKey === key) {
+          histSortDir = histSortDir === "asc" ? "desc" : "asc";
+        } else {
+          histSortKey = key;
+          histSortDir = (key === "surface" || key === "model") ? "asc" : "desc";
+        }
+        applyFilter();
+      });
+    });
+
+    document.querySelectorAll(".pill").forEach(btn => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".pill").forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
+        activeSurface = btn.dataset.surface;
+        applyFilter();
+      });
+    });
+
+    document.getElementById("modelFilter").addEventListener("change", e => {
+      activeModel = e.target.value;
+      applyFilter();
+    });
+
+    document.getElementById("periodFilter").addEventListener("change", e => {
+      activePeriod = e.target.value;
+      applyFilter();
+    });
+
+    document.getElementById("effFilter").addEventListener("change", e => {
+      activeEff = e.target.value;
+      applyFilter();
+    });
+
+    document.getElementById("resetFilters").addEventListener("click", () => {
+      activeSurface = "ALL";
+      activeModel = "ALL";
+      activePeriod = "ALL";
+      activeEff = "ALL";
+      searchTerm = "";
+      histSortKey = "ts";
+      histSortDir = "desc";
+      document.querySelectorAll(".pill").forEach(b => b.classList.toggle("active", b.dataset.surface === "ALL"));
+      document.getElementById("modelFilter").value = "ALL";
+      document.getElementById("periodFilter").value = "ALL";
+      document.getElementById("effFilter").value = "ALL";
+      document.getElementById("searchInput").value = "";
+      applyFilter();
+    });
+
+    document.getElementById("perPageSelect").addEventListener("change", e => {
+      perPage = Number(e.target.value) || 25;
+      currentPage = 1;
+      renderHistoryPage();
+    });
+
+    let searchTimer = null;
+    document.getElementById("searchInput").addEventListener("input", e => {
+      clearTimeout(searchTimer);
+      const val = e.target.value.trim().toLowerCase();
+      searchTimer = setTimeout(() => {
+        searchTerm = val;
+        applyFilter();
+      }, 180);
+    });
+
+    document.getElementById("prevPage").addEventListener("click", () => {
+      if (currentPage > 1) { currentPage--; renderHistoryPage(); }
+    });
+    document.getElementById("nextPage").addEventListener("click", () => {
+      const totalPages = Math.max(1, Math.ceil(filteredCache.length / perPage));
+      if (currentPage < totalPages) { currentPage++; renderHistoryPage(); }
+    });
+
+    function renderAIBlock(currentAiData) {
+      if (!currentAiData || !currentAiData.insights) return;
+      const ins = currentAiData.insights;
+      document.getElementById("aiSummary").textContent = ins.summary || "-";
+      const provs = currentAiData.providersUsed || [];
+      document.getElementById("aiProviders").innerHTML =
+        provs.map(p => `<span class="badge badge-value">${escapeHtml(p)}</span>`).join("") +
+        (currentAiData.generatedAt ? `<span class="badge badge-Unknown">${escapeHtml(fmtTime(currentAiData.generatedAt))}</span>` : "");
+
+      document.getElementById("aiWastefulModel").textContent = ins.mostWasteful?.model || "-";
+      document.getElementById("aiWastefulReason").textContent = ins.mostWasteful?.reason || "-";
+      document.getElementById("aiEconomicalModel").textContent = ins.mostEconomical?.model || "-";
+      document.getElementById("aiEconomicalReason").textContent = ins.mostEconomical?.reason || "-";
+      document.getElementById("aiValueModel").textContent = ins.bestValueForMoney?.model || "-";
+      document.getElementById("aiValueReason").textContent = ins.bestValueForMoney?.reason || "-";
+
+      document.getElementById("aiHabits").innerHTML =
+        (ins.wastefulHabits || []).map(h => `<li>${escapeHtml(h)}</li>`).join("") ||
+        `<li>Belum ada kebiasaan boros terdeteksi.</li>`;
+
+      document.getElementById("aiTips").innerHTML =
+        (ins.tipsAndTricks || []).map(t => `
+          <div class="tip-item">
+            <div class="tip-title">${escapeHtml(t.title)}</div>
+            <div class="tip-detail">${escapeHtml(t.detail)}</div>
+          </div>
+        `).join("") || `<div class="card-sub">Belum ada tips tersedia.</div>`;
+    }
+
+    async function triggerLiveAIAnalysis() {
+      if (!location.protocol.startsWith("http")) return;
+      const provEl = document.getElementById("aiProviders");
+      const loadingBadge = `<span class="badge badge-sedang" id="aiLoadingBadge">AI sedang menganalisa data terbaru...</span>`;
+      const existing = document.getElementById("aiLoadingBadge");
+      if (!existing && provEl) provEl.insertAdjacentHTML("afterbegin", loadingBadge);
+
+      try {
+        const resp = await fetch("/api/analyze", { method: "POST" });
+        const json = await resp.json();
+        if (json && json.ok && json.data) {
+          aiData = json.data;
+          renderAIBlock(aiData);
+        }
+      } catch (e) {
+        const lb = document.getElementById("aiLoadingBadge");
+        if (lb) lb.textContent = "Gagal update AI (pakai cache lokal)";
+      }
+    }
+
+    // Initial lightweight render
+    renderOverview();
+
+    if (location.protocol.startsWith("http")) {
+      // Auto-analyze fresh data every time dashboard is opened or refreshed (F5)
+      triggerLiveAIAnalysis();
+    }
+  </script>
+</body>
+</html>
