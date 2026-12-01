@@ -9,6 +9,8 @@ import json
 import os
 import re
 import sys
+import threading
+import time
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
 
@@ -22,11 +24,33 @@ DEFAULT_SETTINGS = {
     "daily_token_budget": 20_000_000,
     "context_limits": {
         "gemini": 1_000_000,
-        "claude": 200_000,
+        "claude": 1_000_000,
         "gpt": 400_000,
         "default": 1_000_000,
     },
 }
+
+
+def atomic_write_text(path: Path, content: str) -> None:
+    """Thread- and process-safe atomic file write with Windows retry backoff."""
+    tmp_path = path.with_name(f"{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+    try:
+        with open(tmp_path, "w", encoding="utf-8") as f:
+            f.write(content)
+        for attempt in range(6):
+            try:
+                os.replace(tmp_path, path)
+                return
+            except PermissionError:
+                if attempt == 5:
+                    raise
+                time.sleep(0.03 * (attempt + 1))
+    finally:
+        if tmp_path.exists():
+            try:
+                tmp_path.unlink()
+            except OSError:
+                pass
 
 
 def load_settings() -> dict:
@@ -275,26 +299,20 @@ def load_history() -> list[dict]:
 
 
 def write_history_js(records: list[dict], settings: dict) -> None:
+    ordered = sorted(records, key=lambda r: r.get("timestamp", ""))
     payload = {
         "updatedAt": datetime.now(timezone.utc).astimezone().isoformat(),
         "settings": settings,
-        "records": records[-2000:],  # Keep latest 2000 records in dashboard JS
+        "records": ordered[-2000:],  # Keep latest 2000 records in dashboard JS
     }
-    tmp_path = HISTORY_JS.with_suffix(".js.tmp")
-    with open(tmp_path, "w", encoding="utf-8") as f:
-        f.write("window.ANTIGRAVITY_USAGE_DATA = ")
-        json.dump(payload, f, ensure_ascii=False)
-        f.write(";\n")
-    os.replace(tmp_path, HISTORY_JS)
+    content = "window.ANTIGRAVITY_USAGE_DATA = " + json.dumps(payload, ensure_ascii=False) + ";\n"
+    atomic_write_text(HISTORY_JS, content)
 
 
 def write_history_files(records: list[dict], settings: dict) -> None:
     records.sort(key=lambda r: r.get("timestamp", ""))
-    tmp_jsonl = HISTORY_JSONL.with_suffix(".jsonl.tmp")
-    with open(tmp_jsonl, "w", encoding="utf-8") as f:
-        for rec in records:
-            f.write(json.dumps(rec, ensure_ascii=False) + "\n")
-    os.replace(tmp_jsonl, HISTORY_JSONL)
+    lines = "\n".join(json.dumps(rec, ensure_ascii=False) for rec in records) + ("\n" if records else "")
+    atomic_write_text(HISTORY_JSONL, lines)
     write_history_js(records, settings)
 
 

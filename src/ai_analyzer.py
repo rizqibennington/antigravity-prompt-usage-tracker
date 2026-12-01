@@ -16,7 +16,7 @@ from collections import defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 
-from tracker import BASE_DIR, load_history, load_settings
+from tracker import BASE_DIR, atomic_write_text, load_history, load_settings
 
 ENV_PATH = BASE_DIR / ".env"
 INSIGHTS_JSON = BASE_DIR / "ai_insights.json"
@@ -143,28 +143,61 @@ def http_post_json(url: str, headers: dict, body: dict, timeout: int = 35) -> di
         return json.loads(resp.read().decode("utf-8"))
 
 
-def call_groq(api_key: str, prompt: str) -> str:
+def discover_groq_models(api_key: str) -> list[str]:
+    """Fallback discovery if default Groq model IDs are rotated."""
+    try:
+        req = urllib.request.Request(
+            "https://api.groq.com/openai/v1/models",
+            headers={"Authorization": f"Bearer {api_key}", "User-Agent": "AntigravityUsageTracker/1.0"},
+        )
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        skip = ("whisper", "guard", "tts", "orpheus", "safeguard", "embed")
+        return [
+            m["id"]
+            for m in data.get("data", [])
+            if m.get("id") and not any(s in m["id"].lower() for s in skip)
+        ]
+    except Exception:
+        return []
+
+
+def call_groq(api_key: str, prompt: str, json_mode: bool = False) -> str:
     url = "https://api.groq.com/openai/v1/chat/completions"
     headers = {
         "Authorization": f"Bearer {api_key}",
         "Content-Type": "application/json",
         "User-Agent": "AntigravityUsageTracker/1.0",
     }
-    for model in ("llama-3.3-70b-versatile", "llama-3.1-8b-instant"):
-        try:
-            res = http_post_json(url, headers, {
+    candidates = ["openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b", "llama-3.3-70b-versatile"]
+    tried = set()
+    for round_idx in range(2):
+        for model in candidates:
+            if model in tried:
+                continue
+            tried.add(model)
+            body = {
                 "model": model,
                 "messages": [{"role": "user", "content": prompt}],
                 "temperature": 0.3,
-                "max_tokens": 1200,
-            })
-            return res["choices"][0]["message"]["content"]
-        except Exception:
-            continue
+                "max_tokens": 2048,
+            }
+            if json_mode:
+                body["response_format"] = {"type": "json_object"}
+            try:
+                res = http_post_json(url, headers, body)
+                msg = res["choices"][0]["message"]
+                content = msg.get("content") or ""
+                if content.strip():
+                    return content
+            except Exception:
+                continue
+        if round_idx == 0:
+            candidates = discover_groq_models(api_key)
     raise RuntimeError("Groq request failed")
 
 
-def call_openrouter(api_key: str, prompt: str) -> str:
+def call_openrouter(api_key: str, prompt: str, json_mode: bool = False) -> str:
     url = "https://openrouter.ai/api/v1/chat/completions"
     headers = {
         "Authorization": f"Bearer {api_key}",
@@ -174,17 +207,22 @@ def call_openrouter(api_key: str, prompt: str) -> str:
     }
     for model in (
         "google/gemini-2.5-flash",
-        "meta-llama/llama-3.3-70b-instruct:free",
         "openai/gpt-4o-mini",
+        "meta-llama/llama-3.3-70b-instruct:free",
     ):
+        body = {
+            "model": model,
+            "messages": [{"role": "user", "content": prompt}],
+            "temperature": 0.3,
+            "max_tokens": 2048,
+        }
+        if json_mode:
+            body["response_format"] = {"type": "json_object"}
         try:
-            res = http_post_json(url, headers, {
-                "model": model,
-                "messages": [{"role": "user", "content": prompt}],
-                "temperature": 0.3,
-                "max_tokens": 1200,
-            })
-            return res["choices"][0]["message"]["content"]
+            res = http_post_json(url, headers, body)
+            content = res["choices"][0]["message"].get("content") or ""
+            if content.strip():
+                return content
         except Exception:
             continue
     raise RuntimeError("OpenRouter request failed")
@@ -195,6 +233,8 @@ def call_gemini(api_key: str, prompt: str, json_mode: bool = False) -> str:
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
         headers = {"Content-Type": "application/json"}
         gen_cfg = {"temperature": 0.3, "maxOutputTokens": 2048}
+        if "2.5" in model:
+            gen_cfg["thinkingConfig"] = {"thinkingBudget": 0}
         if json_mode:
             gen_cfg["responseMimeType"] = "application/json"
         try:
@@ -202,10 +242,24 @@ def call_gemini(api_key: str, prompt: str, json_mode: bool = False) -> str:
                 "contents": [{"parts": [{"text": prompt}]}],
                 "generationConfig": gen_cfg,
             })
-            return res["candidates"][0]["content"]["parts"][0]["text"]
+            parts = res.get("candidates", [{}])[0].get("content", {}).get("parts", [])
+            text = "".join(p.get("text", "") for p in parts if not p.get("thought"))
+            if text.strip():
+                return text
         except Exception:
             continue
     raise RuntimeError("Gemini request failed")
+
+
+def is_valid_insights(obj: dict | None) -> bool:
+    if not isinstance(obj, dict):
+        return False
+    return bool(
+        obj.get("summary")
+        and isinstance(obj.get("dailyModel"), dict)
+        and isinstance(obj.get("complexModel"), dict)
+        and isinstance(obj.get("avoidModel"), dict)
+    )
 
 
 def extract_json_block(text: str) -> dict | None:
@@ -229,7 +283,7 @@ def run_ai_analysis() -> dict:
     records = load_history()
     analytics = compute_analytics(records)
 
-    stats_json = json.dumps(analytics, ensure_ascii=False, indent=2)
+    stats_json = json.dumps(analytics, ensure_ascii=False, separators=(",", ":"))
     providers_used = []
     partial_notes = []
 
@@ -305,8 +359,9 @@ def run_ai_analysis() -> dict:
     if env.get("GEMINI_API_KEY"):
         try:
             gem_out = call_gemini(env["GEMINI_API_KEY"], synthesis_prompt, json_mode=True)
-            parsed = extract_json_block(gem_out)
-            if parsed:
+            cand = extract_json_block(gem_out)
+            if is_valid_insights(cand):
+                parsed = cand
                 providers_used.append("Gemini")
         except Exception:
             pass
@@ -314,19 +369,26 @@ def run_ai_analysis() -> dict:
     # Fallback synthesis via Groq or OpenRouter if Gemini failed
     if not parsed and env.get("GROQ_API_KEY"):
         try:
-            fallback_out = call_groq(env["GROQ_API_KEY"], synthesis_prompt + "\nOutput HANYA JSON valid.")
-            parsed = extract_json_block(fallback_out)
+            fallback_out = call_groq(env["GROQ_API_KEY"], synthesis_prompt + "\nOutput HANYA JSON valid.", json_mode=True)
+            cand = extract_json_block(fallback_out)
+            if is_valid_insights(cand):
+                parsed = cand
+                providers_used.append("Groq")
         except Exception:
             pass
 
     if not parsed and env.get("OPENROUTER_API_KEY"):
         try:
-            fallback_out = call_openrouter(env["OPENROUTER_API_KEY"], synthesis_prompt + "\nOutput HANYA JSON valid.")
-            parsed = extract_json_block(fallback_out)
+            fallback_out = call_openrouter(env["OPENROUTER_API_KEY"], synthesis_prompt + "\nOutput HANYA JSON valid.", json_mode=True)
+            cand = extract_json_block(fallback_out)
+            if is_valid_insights(cand):
+                parsed = cand
+                providers_used.append("OpenRouter")
         except Exception:
             pass
 
     if not parsed:
+        providers_used = ["Local Analytics"]
         # Deterministic fallback based on work-adjusted stats if all APIs are offline
         ms = analytics["modelStats"]
         eligible = [m for m in ms if m["prompts"] >= 5] or ms
@@ -376,10 +438,10 @@ def run_ai_analysis() -> dict:
         "insights": parsed,
     }
 
-    INSIGHTS_JSON.write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
-    INSIGHTS_JS.write_text(
+    atomic_write_text(INSIGHTS_JSON, json.dumps(result, ensure_ascii=False, indent=2))
+    atomic_write_text(
+        INSIGHTS_JS,
         "window.ANTIGRAVITY_AI_INSIGHTS = " + json.dumps(result, ensure_ascii=False) + ";\n",
-        encoding="utf-8",
     )
     return result
 

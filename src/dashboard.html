@@ -705,8 +705,8 @@
     </section>
 
     <footer>
-      <strong>Context Window %</strong> dihitung eksak dari <code>transcript.jsonl</code>.
-      Update analisa AI (Gemini + Groq + OpenRouter): <code>python "%USERPROFILE%\.gemini\config\prompt-usage-tracker\view_history.py" --analyze</code>
+      <strong>Context Window %</strong> &amp; <strong>Unit Kerja</strong> dihitung eksak dari <code>transcript.jsonl</code>.
+      Jalankan <code>agy-usage</code> dari terminal untuk membuka dashboard &amp; memperbarui analisa AI (tekan <strong>F5</strong> hanya menyegarkan data lokal).
     </footer>
   </main>
 
@@ -1597,7 +1597,8 @@
 
     function renderModelBarChart() {
       const wrap = document.getElementById("modelBarChart");
-      const list = [...modelListCache].sort((a, b) => b.tokPerWork - a.tokPerWork);
+      const base = hideSmallSample ? modelListCache.filter(d => d.prompts >= 5) : [...modelListCache];
+      const list = base.sort((a, b) => b.tokPerWork - a.tokPerWork);
       if (!list.length) {
         wrap.innerHTML = `<div class="empty">Belum ada data model untuk divisualisasikan.</div>`;
         return;

@@ -16,7 +16,7 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from ai_analyzer import INSIGHTS_JSON, run_ai_analysis
+from ai_analyzer import run_ai_analysis
 from tracker import BASE_DIR, load_history, load_settings, sync_recent_transcripts, write_history_js
 
 HOST = "127.0.0.1"
@@ -24,12 +24,27 @@ PORT = 8765
 DASHBOARD_HTML = BASE_DIR / "dashboard.html"
 
 _analyze_lock = threading.Lock()
+_history_lock = threading.Lock()
 _last_result = None
+
+
+class ReusableThreadingHTTPServer(ThreadingHTTPServer):
+    allow_reuse_address = True
+    daemon_threads = True
 
 
 def is_server_running() -> bool:
     try:
-        with socket.create_connection((HOST, PORT), timeout=0.5):
+        with urllib.request.urlopen(f"http://{HOST}:{PORT}/api/health", timeout=0.6) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+            return bool(data.get("ok"))
+    except Exception:
+        return False
+
+
+def is_port_occupied() -> bool:
+    try:
+        with socket.create_connection((HOST, PORT), timeout=0.3):
             return True
     except OSError:
         return False
@@ -41,12 +56,15 @@ class DashboardHandler(BaseHTTPRequestHandler):
         pass
 
     def _send_bytes(self, data: bytes, content_type: str, status: int = 200):
-        self.send_response(status)
-        self.send_header("Content-Type", content_type)
-        self.send_header("Content-Length", str(len(data)))
-        self.send_header("Cache-Control", "no-store, no-cache, must-revalidate")
-        self.end_headers()
-        self.wfile.write(data)
+        try:
+            self.send_response(status)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Cache-Control", "no-store, no-cache, must-revalidate")
+            self.end_headers()
+            self.wfile.write(data)
+        except (BrokenPipeError, ConnectionAbortedError, ConnectionResetError):
+            pass
 
     def _send_json(self, obj: dict, status: int = 200):
         data = json.dumps(obj, ensure_ascii=False).encode("utf-8")
@@ -62,15 +80,17 @@ class DashboardHandler(BaseHTTPRequestHandler):
             return
 
         if path == "/history_data.js":
-            try:
-                sync_recent_transcripts(hours=24)
-            except Exception:
-                pass
-            records = load_history()
-            settings = load_settings()
-            write_history_js(records, settings)
-            js_path = BASE_DIR / "history_data.js"
-            self._send_bytes(js_path.read_bytes(), "application/javascript; charset=utf-8")
+            with _history_lock:
+                try:
+                    sync_recent_transcripts(hours=24)
+                except Exception:
+                    pass
+                records = load_history()
+                settings = load_settings()
+                write_history_js(records, settings)
+                js_path = BASE_DIR / "history_data.js"
+                content = js_path.read_bytes()
+            self._send_bytes(content, "application/javascript; charset=utf-8")
             return
 
         if path == "/ai_insights.js":
@@ -94,9 +114,9 @@ class DashboardHandler(BaseHTTPRequestHandler):
             # Ensure only one AI analysis runs at a time
             with _analyze_lock:
                 try:
-                    # Sync recent transcripts & refresh history JS before analyzing
-                    sync_recent_transcripts(hours=24)
-                    write_history_js(load_history(), load_settings())
+                    with _history_lock:
+                        sync_recent_transcripts(hours=24)
+                        write_history_js(load_history(), load_settings())
                     _last_result = run_ai_analysis()
                     self._send_json({"ok": True, "data": _last_result})
                 except Exception as e:
@@ -107,7 +127,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
 
 
 def run_server():
-    server = ThreadingHTTPServer((HOST, PORT), DashboardHandler)
+    server = ReusableThreadingHTTPServer((HOST, PORT), DashboardHandler)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
@@ -118,6 +138,9 @@ def run_server():
 
 def launch_and_open():
     if not is_server_running():
+        if is_port_occupied():
+            print(f"[ERROR] Port {PORT} sedang dipakai aplikasi lain. Tutup aplikasi tersebut atau ubah PORT di server.py.")
+            sys.exit(1)
         creationflags = 0
         if sys.platform == "win32":
             creationflags = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW
