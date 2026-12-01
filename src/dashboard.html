@@ -246,7 +246,17 @@
     th.sortable:hover { color: var(--text); }
     th.sortable.active { color: var(--accent); }
     .sort-arrow { display: inline-block; margin-left: 4px; font-size: 0.7rem; opacity: 0.55; }
-    th.sortable.active .sort-arrow { opacity: 1; }
+    th.sortable.active .sort-arrow { opacity: 1; font-weight: 700; }
+    .sort-prio {
+      display: inline-block;
+      background: rgba(56, 189, 248, 0.22);
+      color: var(--accent);
+      border-radius: 4px;
+      padding: 0 4px;
+      margin-right: 2px;
+      font-size: 0.66rem;
+      line-height: 1.3;
+    }
     .filter-select {
       background: var(--surface);
       border: 1px solid var(--border);
@@ -861,17 +871,49 @@
     let activePeriod = "ALL";
     let activeEff = "ALL";
     let searchTerm = "";
-    let histSortKey = "ts";
-    let histSortDir = "desc";
+    let histSorts = []; // Multi-column 3-state sort: [{key, dir}]; empty = default (ts desc)
     let currentPage = 1;
     let perPage = 25;
     let filteredCache = records;
     let renderedTabs = { overview: false, models: false, history: false };
 
     let modelListCache = [];
-    let modelSortKey = "tokPerWork";
-    let modelSortDir = "asc";
+    let modelSorts = []; // Multi-column 3-state sort: [{key, dir}]; empty = default (tokPerWork asc)
     let hideSmallSample = false;
+
+    function toggleMultiSort(sortList, key, defaultDir) {
+      const idx = sortList.findIndex(s => s.key === key);
+      if (idx === -1) {
+        sortList.push({ key, dir: defaultDir });
+      } else if (sortList[idx].dir === defaultDir) {
+        sortList[idx].dir = defaultDir === "asc" ? "desc" : "asc";
+      } else {
+        // 3rd click -> remove this column sort (back to default if list becomes empty)
+        sortList.splice(idx, 1);
+      }
+    }
+
+    function updateSortHeaders(selector, dataAttr, sortList, fallbackKey, fallbackDir) {
+      const multi = sortList.length > 1;
+      document.querySelectorAll(selector).forEach(th => {
+        const key = th.dataset[dataAttr];
+        const arrow = th.querySelector(".sort-arrow");
+        const idx = sortList.findIndex(s => s.key === key);
+        if (idx !== -1) {
+          th.classList.add("active");
+          const sym = sortList[idx].dir === "asc" ? "▲" : "▼";
+          if (arrow) {
+            arrow.innerHTML = multi ? `<span class="sort-prio">${idx + 1}</span>${sym}` : sym;
+          }
+        } else if (sortList.length === 0 && key === fallbackKey) {
+          th.classList.remove("active");
+          if (arrow) arrow.textContent = fallbackDir === "asc" ? "▲" : "▼";
+        } else {
+          th.classList.remove("active");
+          if (arrow) arrow.textContent = "⇅";
+        }
+      });
+    }
 
     // Populate model filter dropdown
     (function populateModelFilter() {
@@ -1001,23 +1043,20 @@
         return;
       }
 
-      const dir = modelSortDir === "asc" ? 1 : -1;
+      const effectiveModelSorts = modelSorts.length ? modelSorts : [{ key: "tokPerWork", dir: "asc" }];
       filtered.sort((a, b) => {
-        if (modelSortKey === "model") return dir * a.model.localeCompare(b.model);
-        return dir * ((a[modelSortKey] || 0) - (b[modelSortKey] || 0));
+        for (let i = 0; i < effectiveModelSorts.length; i++) {
+          const { key, dir } = effectiveModelSorts[i];
+          const mul = dir === "asc" ? 1 : -1;
+          const cmp = key === "model"
+            ? a.model.localeCompare(b.model)
+            : ((a[key] || 0) - (b[key] || 0));
+          if (cmp !== 0) return mul * cmp;
+        }
+        return 0;
       });
 
-      document.querySelectorAll("th[data-msort]").forEach(th => {
-        const key = th.dataset.msort;
-        const arrow = th.querySelector(".sort-arrow");
-        if (key === modelSortKey) {
-          th.classList.add("active");
-          if (arrow) arrow.textContent = modelSortDir === "asc" ? "▲" : "▼";
-        } else {
-          th.classList.remove("active");
-          if (arrow) arrow.textContent = "⇅";
-        }
-      });
+      updateSortHeaders("th[data-msort]", "msort", modelSorts, "tokPerWork", "asc");
 
       const maxTpw = Math.max(...modelListCache.map(x => x.tokPerWork), 1);
       const minTpwEligible = Math.min(...modelListCache.filter(x => x.prompts >= 5).map(x => x.tokPerWork), Infinity);
@@ -1174,26 +1213,24 @@
         return true;
       });
 
-      const dir = histSortDir === "asc" ? 1 : -1;
+      const effectiveHistSorts = histSorts.length ? histSorts : [{ key: "ts", dir: "desc" }];
       filteredCache.sort((a, b) => {
-        if (histSortKey === "ts") return dir * (a._ts - b._ts);
-        if (histSortKey === "surface" || histSortKey === "model") {
-          return dir * String(a[histSortKey] || "").localeCompare(String(b[histSortKey] || ""));
+        for (let i = 0; i < effectiveHistSorts.length; i++) {
+          const { key, dir } = effectiveHistSorts[i];
+          const mul = dir === "asc" ? 1 : -1;
+          let cmp = 0;
+          if (key === "ts") cmp = a._ts - b._ts;
+          else if (key === "surface" || key === "model") {
+            cmp = String(a[key] || "").localeCompare(String(b[key] || ""));
+          } else {
+            cmp = (Number(a[key]) || 0) - (Number(b[key]) || 0);
+          }
+          if (cmp !== 0) return mul * cmp;
         }
-        return dir * ((Number(a[histSortKey]) || 0) - (Number(b[histSortKey]) || 0));
+        return b._ts - a._ts; // deterministic tie-breaker: newest first
       });
 
-      document.querySelectorAll("th[data-hsort]").forEach(th => {
-        const key = th.dataset.hsort;
-        const arrow = th.querySelector(".sort-arrow");
-        if (key === histSortKey) {
-          th.classList.add("active");
-          if (arrow) arrow.textContent = histSortDir === "asc" ? "▲" : "▼";
-        } else {
-          th.classList.remove("active");
-          if (arrow) arrow.textContent = "⇅";
-        }
-      });
+      updateSortHeaders("th[data-hsort]", "hsort", histSorts, "ts", "desc");
 
       currentPage = 1;
       renderHistoryPage();
@@ -1271,18 +1308,13 @@
       });
     });
 
-    // Model leaderboard sort & filter
+    // Model leaderboard multi-column 3-state sort & filter
     document.querySelectorAll("th[data-msort]").forEach(th => {
       th.addEventListener("click", () => {
         const key = th.dataset.msort;
-        if (modelSortKey === key) {
-          modelSortDir = modelSortDir === "asc" ? "desc" : "asc";
-        } else {
-          modelSortKey = key;
-          modelSortDir = key === "model" ? "asc" : "desc";
-        }
+        const defaultDir = (key === "model" || key === "tokPerWork") ? "asc" : "desc";
+        toggleMultiSort(modelSorts, key, defaultDir);
         renderModelLeaderboardRows();
-      renderModelBarChart();
       });
     });
 
@@ -1292,16 +1324,12 @@
       renderModelBarChart();
     });
 
-    // History sort & filter controls
+    // History multi-column 3-state sort & filter controls
     document.querySelectorAll("th[data-hsort]").forEach(th => {
       th.addEventListener("click", () => {
         const key = th.dataset.hsort;
-        if (histSortKey === key) {
-          histSortDir = histSortDir === "asc" ? "desc" : "asc";
-        } else {
-          histSortKey = key;
-          histSortDir = (key === "surface" || key === "model") ? "asc" : "desc";
-        }
+        const defaultDir = (key === "surface" || key === "model") ? "asc" : "desc";
+        toggleMultiSort(histSorts, key, defaultDir);
         applyFilter();
       });
     });
@@ -1336,8 +1364,7 @@
       activePeriod = "ALL";
       activeEff = "ALL";
       searchTerm = "";
-      histSortKey = "ts";
-      histSortDir = "desc";
+      histSorts = [];
       document.querySelectorAll(".pill").forEach(b => b.classList.toggle("active", b.dataset.surface === "ALL"));
       document.getElementById("modelFilter").value = "ALL";
       document.getElementById("periodFilter").value = "ALL";
