@@ -16,8 +16,16 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from ai_analyzer import run_ai_analysis
-from tracker import BASE_DIR, load_history, load_settings, sync_recent_transcripts, write_history_js
+from ai_analyzer import load_env, run_ai_analysis
+from tracker import (
+    BASE_DIR,
+    SETTINGS_PATH,
+    atomic_write_text,
+    load_history,
+    load_settings,
+    sync_recent_transcripts,
+    write_history_js,
+)
 
 HOST = "127.0.0.1"
 PORT = 8765
@@ -105,11 +113,54 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self._send_json({"ok": True})
             return
 
+        if path == "/api/settings":
+            settings = load_settings()
+            env = load_env()
+            self._send_json({
+                "ok": True,
+                "settings": settings,
+                "apiKeys": {
+                    "gemini": bool(env.get("GEMINI_API_KEY")),
+                    "openrouter": bool(env.get("OPENROUTER_API_KEY")),
+                    "groq": bool(env.get("GROQ_API_KEY")),
+                },
+            })
+            return
+
         self._send_bytes(b"Not Found", "text/plain", 404)
 
     def do_POST(self):
         global _last_result
         path = self.path.split("?", 1)[0]
+        if path == "/api/settings":
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                if length <= 0 or length > 65536:
+                    self._send_json({"ok": False, "error": "Invalid payload size"}, 400)
+                    return
+                body = json.loads(self.rfile.read(length).decode("utf-8"))
+                cur = load_settings()
+                b5h = int(body.get("five_hour_token_budget", cur.get("five_hour_token_budget", 5_000_000)))
+                bday = int(body.get("daily_token_budget", cur.get("daily_token_budget", 20_000_000)))
+                ctx_warn = int(body.get("context_warn_pct", cur.get("context_warn_pct", 60)))
+                b5h_warn = int(body.get("budget_5h_warn_pct", cur.get("budget_5h_warn_pct", 80)))
+                enable_warn = bool(body.get("enable_in_chat_warnings", cur.get("enable_in_chat_warnings", True)))
+
+                cur["five_hour_token_budget"] = max(100_000, min(500_000_000, b5h))
+                cur["daily_token_budget"] = max(100_000, min(2_000_000_000, bday))
+                cur["context_warn_pct"] = max(20, min(95, ctx_warn))
+                cur["budget_5h_warn_pct"] = max(20, min(99, b5h_warn))
+                cur["enable_in_chat_warnings"] = enable_warn
+
+                with _history_lock:
+                    atomic_write_text(SETTINGS_PATH, json.dumps(cur, indent=2) + "\n")
+                    write_history_js(load_history(), cur)
+
+                self._send_json({"ok": True, "settings": cur})
+            except Exception as e:
+                self._send_json({"ok": False, "error": str(e)}, 400)
+            return
+
         if path == "/api/analyze":
             # Ensure only one AI analysis runs at a time
             with _analyze_lock:

@@ -441,6 +441,22 @@
       max-height: 55vh;
       overflow-y: auto;
     }
+    .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 14px; }
+    .form-group { display: flex; flex-direction: column; gap: 5px; }
+    .form-group label { font-size: 0.78rem; color: var(--muted); font-weight: 600; }
+    .form-group input[type="number"] {
+      background: #0b1120;
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 8px 10px;
+      border-radius: 8px;
+      font-size: 0.88rem;
+    }
+    .form-group input[type="number"]:focus { border-color: var(--accent); outline: none; }
+    .api-status-row { display: flex; gap: 8px; flex-wrap: wrap; margin: 10px 0 14px; }
+    .btn-primary { background: var(--accent); color: #0b1120; border-color: var(--accent); font-weight: 600; }
+    .btn-primary:hover { opacity: 0.9; }
+    @media (max-width: 560px) { .form-grid { grid-template-columns: 1fr; } }
 
     footer { margin-top: 28px; color: var(--muted); font-size: 0.8rem; border-top: 1px solid var(--border); padding-top: 14px; }
 
@@ -463,6 +479,8 @@
         <button class="tab-btn" data-tab="models">Model &amp; Top Prompt</button>
         <button class="tab-btn" data-tab="history">History (<span id="tabHistoryCount">0</span>)</button>
       </nav>
+
+      <button class="btn" id="openSettingsBtn" style="display:none;" title="Kalibrasi Budget &amp; Pengaturan Guard">⚙ Pengaturan</button>
     </div>
   </header>
 
@@ -618,7 +636,7 @@
       <div class="section-title">
         <span>Top 5 Prompt Paling Produktif &amp; Efisien (Hasil Kerja Besar, Token Ringan)</span>
       </div>
-      <div class="table-wrap">
+      <div class="table-wrap" style="margin-bottom:24px;">
         <table>
           <thead>
             <tr>
@@ -632,6 +650,24 @@
             </tr>
           </thead>
           <tbody id="topEconomicalBody"></tbody>
+        </table>
+      </div>
+
+      <div class="section-title">
+        <span>Biaya Token per Proyek / Folder Kerja</span>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Proyek / Folder</th>
+              <th>Jumlah Prompt</th>
+              <th>Total Token Baru</th>
+              <th>Porsi Kuota</th>
+              <th>Token / Unit Kerja</th>
+            </tr>
+          </thead>
+          <tbody id="projectBreakdownBody"></tbody>
         </table>
       </div>
     </section>
@@ -671,8 +707,9 @@
           <option value="100">100 / hal</option>
         </select>
 
-        <input type="search" class="search-box" id="searchInput" placeholder="Cari prompt atau model..." />
+        <input type="search" class="search-box" id="searchInput" placeholder="Cari prompt, model, atau proyek..." />
         <button class="btn" id="resetFilters" title="Reset semua filter &amp; sort">Reset</button>
+        <button class="btn" id="exportCsvBtn" title="Unduh data terfilter ke CSV (Excel)">Export CSV</button>
       </div>
 
       <div class="table-wrap">
@@ -722,6 +759,43 @@
       </div>
       <div class="card-sub" id="modalMeta" style="margin-bottom:10px;"></div>
       <div class="modal-body" id="modalBody"></div>
+    </div>
+  </div>
+
+  <!-- Modal Pengaturan & Kalibrasi -->
+  <div class="modal-backdrop" id="settingsModal">
+    <div class="modal">
+      <div class="modal-header">
+        <strong>Pengaturan Budget &amp; In-Chat Guard</strong>
+        <button class="btn" id="closeSettingsModal">Tutup</button>
+      </div>
+      <div class="card-label" style="margin-bottom:4px;">Status API Key AI Analyzer (dari .env lokal)</div>
+      <div class="api-status-row" id="apiStatusRow"></div>
+      <div class="form-grid">
+        <div class="form-group">
+          <label for="cfgBudget5h">Target Budget 5-Jam (token)</label>
+          <input type="number" id="cfgBudget5h" min="100000" step="100000" />
+        </div>
+        <div class="form-group">
+          <label for="cfgBudgetDay">Target Budget Harian (token)</label>
+          <input type="number" id="cfgBudgetDay" min="100000" step="500000" />
+        </div>
+        <div class="form-group">
+          <label for="cfgCtxWarn">Peringatan Context Window (%)</label>
+          <input type="number" id="cfgCtxWarn" min="20" max="95" step="5" />
+        </div>
+        <div class="form-group">
+          <label for="cfgB5hWarn">Peringatan Budget 5-Jam (%)</label>
+          <input type="number" id="cfgB5hWarn" min="20" max="99" step="5" />
+        </div>
+      </div>
+      <label class="toggle-label" style="margin-bottom:16px;">
+        <input type="checkbox" id="cfgEnableWarn" /> Aktifkan peringatan hemat otomatis di chat (0 token ke model)
+      </label>
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:10px;">
+        <span class="card-sub" id="settingsStatusMsg"></span>
+        <button class="btn btn-primary" id="saveSettingsBtn">Simpan Pengaturan</button>
+      </div>
     </div>
   </div>
 
@@ -778,7 +852,7 @@
           _effLabel: eff.label,
           _effCls: eff.cls,
           _effReason: eff.reason,
-          _search: `${r.prompt || ""} ${r.model || ""} ${r.surface || ""} ${eff.label}`.toLowerCase()
+          _search: `${r.prompt || ""} ${r.model || ""} ${r.surface || ""} ${r.project || ""} ${eff.label}`.toLowerCase()
         };
       });
 
@@ -849,7 +923,7 @@
     function openPromptModal(rec) {
       document.getElementById("modalTitle").textContent = `${rec.surface || "-"} · ${rec.model || "Model Lama (Takeout)"} · ${rec._effLabel || ""}`;
       document.getElementById("modalMeta").textContent =
-        `${fmtTime(rec.timestamp)} · Token Baru: ${fmtNum(rec.billableTokens)} · Cache: ${fmtNum(rec.cacheReadTokens)} · Calls: ${rec.modelCalls || 0}x · Kerja: ${rec.workUnits.toFixed(1)} unit (${rec.writeEdits || 0} edit, ${rec.cmdRuns || 0} cmd, ${rec.readOps || 0} baca) · ${rec._effReason || ""}`;
+        `${fmtTime(rec.timestamp)} · Proyek: ${rec.project || "-"} · Token Baru: ${fmtNum(rec.billableTokens)} · Cache: ${fmtNum(rec.cacheReadTokens)} · Calls: ${rec.modelCalls || 0}x · Kerja: ${rec.workUnits.toFixed(1)} unit (${rec.writeEdits || 0} edit, ${rec.cmdRuns || 0} cmd, ${rec.readOps || 0} baca) · ${rec._effReason || ""}`;
       document.getElementById("modalBody").textContent = rec.prompt || "(tanpa teks)";
       document.getElementById("promptModal").classList.add("open");
     }
@@ -1042,6 +1116,41 @@
           <td>${fmtNum(r.billableTokens)}</td>
         </tr>
       `).join("") : `<tr><td colspan="7" class="empty">Belum ada data prompt produktif.</td></tr>`;
+
+      // Per-project breakdown
+      const projMap = {};
+      let grandBill = 0;
+      for (let i = 0; i < records.length; i++) {
+        const r = records[i];
+        const pname = r.project || "Umum / Tanpa Workspace";
+        if (!projMap[pname]) projMap[pname] = { name: pname, prompts: 0, billable: 0, workSum: 0 };
+        projMap[pname].prompts++;
+        projMap[pname].billable += (r.billableTokens || 0);
+        projMap[pname].workSum += (r.workUnits || 1);
+        grandBill += (r.billableTokens || 0);
+      }
+      const projList = Object.values(projMap)
+        .sort((a, b) => b.billable - a.billable)
+        .slice(0, 12);
+      const projBody = document.getElementById("projectBreakdownBody");
+      projBody.innerHTML = projList.length ? projList.map(p => {
+        const share = grandBill > 0 ? (p.billable / grandBill) * 100 : 0;
+        const tpw = p.workSum > 0 ? Math.round(p.billable / p.workSum) : 0;
+        return `
+          <tr>
+            <td><strong>${escapeHtml(p.name)}</strong></td>
+            <td>${p.prompts}</td>
+            <td><strong>${fmtNum(p.billable)}</strong></td>
+            <td>
+              <div class="ctx-bar">
+                <div class="ctx-mini"><div class="ctx-mini-fill" style="width:${Math.min(100, share)}%;background:var(--accent)"></div></div>
+                <span>${share.toFixed(1)}%</span>
+              </div>
+            </td>
+            <td>${fmtNum(tpw)}/unit</td>
+          </tr>
+        `;
+      }).join("") : `<tr><td colspan="5" class="empty">Belum ada data proyek.</td></tr>`;
     }
 
     function applyFilter() {
@@ -1630,10 +1739,99 @@
       bindChartTooltips(wrap);
     }
 
+    // Export filtered history to CSV (with UTF-8 BOM for Excel)
+    document.getElementById("exportCsvBtn").addEventListener("click", () => {
+      const headers = [
+        "Timestamp", "Surface", "Project", "Model", "Prompt",
+        "InputTokens", "OutputTokens", "BillableTokens", "CacheReadTokens",
+        "ModelCalls", "WorkUnits", "TokensPerWorkUnit", "ContextPct", "EfficiencyLabel"
+      ];
+      const esc = v => `"${String(v ?? "").replace(/"/g, '""')}"`;
+      const lines = [headers.join(",")];
+      for (let i = 0; i < filteredCache.length; i++) {
+        const r = filteredCache[i];
+        lines.push([
+          r.timestamp, r.surface, r.project || "", r.model, r.prompt || "",
+          r.inputTokens || 0, r.outputTokens || 0, r.billableTokens || 0, r.cacheReadTokens || 0,
+          r.modelCalls || 0, r.workUnits || 1, r.tokensPerWorkUnit || 0, r.contextPct || 0, r._effLabel || ""
+        ].map(esc).join(","));
+      }
+      const blob = new Blob(["\uFEFF" + lines.join("\r\n")], { type: "text/csv;charset=utf-8;" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      const today = new Date().toISOString().slice(0, 10);
+      a.download = `antigravity-usage-${today}.csv`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    });
+
+    // Settings Modal (server mode)
+    const settingsModal = document.getElementById("settingsModal");
+    const openSettingsBtn = document.getElementById("openSettingsBtn");
+    document.getElementById("closeSettingsModal").addEventListener("click", () => settingsModal.classList.remove("open"));
+    settingsModal.addEventListener("click", e => { if (e.target.id === "settingsModal") settingsModal.classList.remove("open"); });
+
+    async function openSettingsModal() {
+      document.getElementById("settingsStatusMsg").textContent = "";
+      try {
+        const resp = await fetch("/api/settings");
+        const json = await resp.json();
+        if (json && json.ok) {
+          const s = json.settings || {};
+          document.getElementById("cfgBudget5h").value = s.five_hour_token_budget || 5000000;
+          document.getElementById("cfgBudgetDay").value = s.daily_token_budget || 20000000;
+          document.getElementById("cfgCtxWarn").value = s.context_warn_pct ?? 60;
+          document.getElementById("cfgB5hWarn").value = s.budget_5h_warn_pct ?? 80;
+          document.getElementById("cfgEnableWarn").checked = s.enable_in_chat_warnings !== false;
+          const keys = json.apiKeys || {};
+          document.getElementById("apiStatusRow").innerHTML = [
+            ["Gemini", keys.gemini],
+            ["Groq", keys.groq],
+            ["OpenRouter", keys.openrouter]
+          ].map(([name, ok]) =>
+            `<span class="badge ${ok ? 'badge-hemat' : 'badge-Unknown'}">${name}: ${ok ? 'Aktif' : 'Belum diisi'}</span>`
+          ).join("");
+        }
+      } catch (e) {
+        document.getElementById("settingsStatusMsg").textContent = "Gagal memuat pengaturan dari server.";
+      }
+      settingsModal.classList.add("open");
+    }
+
+    document.getElementById("saveSettingsBtn").addEventListener("click", async () => {
+      const msgEl = document.getElementById("settingsStatusMsg");
+      msgEl.textContent = "Menyimpan...";
+      try {
+        const body = {
+          five_hour_token_budget: Number(document.getElementById("cfgBudget5h").value),
+          daily_token_budget: Number(document.getElementById("cfgBudgetDay").value),
+          context_warn_pct: Number(document.getElementById("cfgCtxWarn").value),
+          budget_5h_warn_pct: Number(document.getElementById("cfgB5hWarn").value),
+          enable_in_chat_warnings: document.getElementById("cfgEnableWarn").checked
+        };
+        const resp = await fetch("/api/settings", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body)
+        });
+        const json = await resp.json();
+        if (json && json.ok) {
+          msgEl.textContent = "Tersimpan! Memuat ulang...";
+          setTimeout(() => location.reload(), 400);
+        } else {
+          msgEl.textContent = "Gagal: " + (json.error || "Unknown error");
+        }
+      } catch (e) {
+        msgEl.textContent = "Gagal terhubung ke server.";
+      }
+    });
+
     // Initial lightweight render
     renderOverview();
 
     if (location.protocol.startsWith("http")) {
+      openSettingsBtn.style.display = "inline-block";
+      openSettingsBtn.addEventListener("click", openSettingsModal);
       const params = new URLSearchParams(location.search);
       if (params.get("analyze") === "1") {
         // Strip ?analyze=1 immediately so pressing F5 only refreshes local data without calling AI APIs

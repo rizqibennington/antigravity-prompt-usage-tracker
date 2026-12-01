@@ -22,6 +22,9 @@ HISTORY_JS = BASE_DIR / "history_data.js"
 DEFAULT_SETTINGS = {
     "five_hour_token_budget": 5_000_000,
     "daily_token_budget": 20_000_000,
+    "enable_in_chat_warnings": True,
+    "context_warn_pct": 60,
+    "budget_5h_warn_pct": 80,
     "context_limits": {
         "gemini": 1_000_000,
         "claude": 1_000_000,
@@ -186,6 +189,52 @@ def compute_work_efficiency(
     }
 
 
+GENERIC_DIRS = {
+    "", "users", "home", Path.home().name.lower(), "desktop", "documents", "downloads",
+    "windows", "system32", "temp", "tmp", "src", "app", "config", ".gemini",
+    "antigravity", "brain", "logs", ".system_generated", "project", "projects",
+    "www", "htdocs", "scratch", "repos", "workspace", "workspaces", "code", "dev",
+}
+
+
+def detect_project_name(cwd: str, touched_paths: list[str]) -> str:
+    """Infer clean project/workspace folder name from cwd or touched file paths."""
+    def extract_from_path(raw_path: str) -> str:
+        if not raw_path:
+            return ""
+        p = raw_path.strip().strip('"').strip("'").replace("\\", "/")
+        parts = [seg for seg in p.split("/") if seg and ":" not in seg]
+        if not parts:
+            return ""
+        # Check known container roots like Project/<name>, www/<name>, scratch/<name>, repos/<name>
+        for idx, seg in enumerate(parts[:-1]):
+            if seg.lower() in ("project", "projects", "www", "htdocs", "scratch", "repos", "workspace", "workspaces", "code", "dev"):
+                cand = parts[idx + 1]
+                if cand.lower() not in GENERIC_DIRS and not cand.startswith("."):
+                    return cand
+        # Otherwise use parent directory of file (or last dir if directory path)
+        for seg in reversed(parts):
+            if "." in seg and seg == parts[-1]:
+                continue
+            if seg.lower() not in GENERIC_DIRS and not seg.startswith("."):
+                return seg
+        return ""
+
+    if cwd:
+        name = extract_from_path(cwd)
+        if name:
+            return name
+
+    counts: dict[str, int] = {}
+    for tp in touched_paths:
+        name = extract_from_path(tp)
+        if name:
+            counts[name] = counts.get(name, 0) + 1
+    if counts:
+        return max(counts.items(), key=lambda kv: kv[1])[0]
+    return "Umum / Tanpa Workspace"
+
+
 def extract_model_from_settings(raw: str) -> str:
     if not raw or "Model Selection" not in raw:
         return ""
@@ -246,6 +295,7 @@ def parse_transcript_turns(transcript_path: str) -> list[dict]:
                 "write_edits": 0,
                 "cmd_runs": 0,
                 "read_ops": 0,
+                "touched_paths": [],
             }
         elif stype == "PLANNER_RESPONSE" and current_turn is not None:
             inp = int(step.get("input_tokens") or 0)
@@ -264,6 +314,12 @@ def parse_transcript_turns(transcript_path: str) -> list[dict]:
                     current_turn["cmd_runs"] += 1
                 elif tname in READ_TOOLS:
                     current_turn["read_ops"] += 1
+                args = tc.get("args") or {}
+                if isinstance(args, dict):
+                    for k in ("Path", "TargetFile", "AbsolutePath", "DirectoryPath", "SearchPath", "Cwd"):
+                        val = args.get(k)
+                        if isinstance(val, str) and val.strip():
+                            current_turn["touched_paths"].append(val.strip())
             current_turn["last_step_index"] = step.get("step_index", current_turn["last_step_index"])
             if step.get("created_at"):
                 current_turn["ended_at"] = step["created_at"]
@@ -352,6 +408,7 @@ def upsert_records(records: list[dict], new_recs: list[dict]) -> tuple[list[dict
                 int(r.get("lastStepIndex", 0)) > int(prev.get("lastStepIndex", 0))
                 or int(r.get("totalTokens", 0)) > int(prev.get("totalTokens", 0))
                 or ("workUnits" in r and "workUnits" not in prev)
+                or ("project" in r and "project" not in prev)
             ):
                 by_key[k] = r
                 changed += 1
@@ -449,6 +506,7 @@ def record_turn(
     cmd_runs = int(turn.get("cmd_runs", 0))
     read_ops = int(turn.get("read_ops", 0))
     model_calls = int(turn.get("model_calls", 0))
+    project_name = detect_project_name(cwd, turn.get("touched_paths") or [])
 
     eff = compute_work_efficiency(
         billable_tokens=billable_tokens,
@@ -468,6 +526,7 @@ def record_turn(
         "surface": surface,
         "conversationId": conversation_id,
         "model": model,
+        "project": project_name,
         "cwd": cwd or "",
         "prompt": prompt_text,
         "modelCalls": model_calls,

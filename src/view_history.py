@@ -12,6 +12,8 @@ Usage:
 import argparse
 import json
 import os
+import subprocess
+import urllib.request
 import webbrowser
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
@@ -19,6 +21,7 @@ from pathlib import Path
 from tracker import (
     BASE_DIR,
     HISTORY_JSONL,
+    atomic_write_text,
     detect_surface,
     load_history,
     load_settings,
@@ -29,6 +32,36 @@ from tracker import (
     write_history_files,
     write_history_js,
 )
+
+REPO_RAW_BASE = "https://raw.githubusercontent.com/rizqibennington/antigravity-prompt-usage-tracker/main/src"
+UPDATE_FILES = ("tracker.py", "guard.py", "ai_analyzer.py", "view_history.py", "server.py", "dashboard.html")
+
+
+def self_update() -> None:
+    """Update tracker scripts from GitHub without touching .env, settings.json, or history.jsonl."""
+    repo_root = BASE_DIR.parent
+    if (repo_root / ".git").exists():
+        print(f"Updating Git repository at {repo_root}...")
+        res = subprocess.run(["git", "-C", str(repo_root), "pull", "--ff-only"], text=True)
+        if res.returncode == 0:
+            print("[OK] Repository berhasil di-update! (.env & history aman tidak berubah)")
+        else:
+            print("[WARN] git pull gagal (mungkin ada perubahan lokal). Silakan cek `git status`.")
+        return
+
+    print(f"Mengunduh versi terbaru ke {BASE_DIR}...")
+    updated = 0
+    for fname in UPDATE_FILES:
+        url = f"{REPO_RAW_BASE}/{fname}"
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "AntigravityUsageTracker/1.0"})
+            with urllib.request.urlopen(req, timeout=20) as resp:
+                content = resp.read().decode("utf-8")
+            atomic_write_text(BASE_DIR / fname, content)
+            updated += 1
+        except Exception as e:
+            print(f"[WARN] Gagal update {fname}: {e}")
+    print(f"[OK] {updated}/{len(UPDATE_FILES)} file berhasil diperbarui (.env, settings.json, dan history.jsonl tetap aman).")
 
 DASHBOARD_HTML = BASE_DIR / "dashboard.html"
 
@@ -154,8 +187,13 @@ def main() -> None:
     parser.add_argument("--open", action="store_true", help="Open HTML dashboard in browser")
     parser.add_argument("--scan-existing", action="store_true", help="Backfill history from existing transcripts")
     parser.add_argument("--analyze", action="store_true", help="Run combined AI analysis (Gemini + Groq + OpenRouter)")
+    parser.add_argument("--update", action="store_true", help="Update tracker to latest version from GitHub")
     parser.add_argument("--limit", type=int, default=15, help="Number of recent prompts to display")
     args = parser.parse_args()
+
+    if args.update:
+        self_update()
+        return
 
     if args.scan_existing:
         count = scan_existing_transcripts()

@@ -10,6 +10,7 @@ BIN_PATH="$BIN_DIR/agy-usage"
 
 FILES=(
   "tracker.py"
+  "guard.py"
   "ai_analyzer.py"
   "view_history.py"
   "server.py"
@@ -70,6 +71,13 @@ if hooks_path.exists():
 
 data["prompt-usage-tracker"] = {
     "enabled": True,
+    "PreInvocation": [
+        {
+            "type": "command",
+            "command": 'python3 "prompt-usage-tracker/guard.py"',
+            "timeout": 5,
+        }
+    ],
     "Stop": [
         {
             "type": "command",

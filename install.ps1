@@ -17,6 +17,7 @@ $CmdPath      = Join-Path $BinDir "agy-usage.cmd"
 
 $Files = @(
     "tracker.py",
+    "guard.py",
     "ai_analyzer.py",
     "view_history.py",
     "server.py",
@@ -67,9 +68,16 @@ if ($UseLocal -and (Test-Path (Join-Path $PSScriptRoot ".env.example"))) {
 }
 Write-Host "[OK] File tracker terpasang di $TargetDir" -ForegroundColor Green
 
-# 4. Safely merge Stop hook into ~/.gemini/config/hooks.json
+# 4. Safely merge PreInvocation & Stop hooks into ~/.gemini/config/hooks.json
 $hookObj = @{
     enabled = $true
+    PreInvocation = @(
+        @{
+            type    = "command"
+            command = 'python "prompt-usage-tracker/guard.py"'
+            timeout = 5
+        }
+    )
     Stop = @(
         @{
             type    = "command"
