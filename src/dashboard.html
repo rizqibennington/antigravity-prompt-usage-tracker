@@ -364,7 +364,7 @@
 
       <nav class="nav-tabs" role="tablist">
         <button class="tab-btn active" data-tab="overview">Overview &amp; AI Tips</button>
-        <button class="tab-btn" data-tab="models">Model &amp; Top Boros</button>
+        <button class="tab-btn" data-tab="models">Model &amp; Top Prompt</button>
         <button class="tab-btn" data-tab="history">History (<span id="tabHistoryCount">0</span>)</button>
       </nav>
     </div>
@@ -464,7 +464,7 @@
       <div class="section-title">
         <span>Top 5 Prompt Paling Boros Token</span>
       </div>
-      <div class="table-wrap">
+      <div class="table-wrap" style="margin-bottom:24px;">
         <table>
           <thead>
             <tr>
@@ -478,6 +478,26 @@
             </tr>
           </thead>
           <tbody id="topExpensiveBody"></tbody>
+        </table>
+      </div>
+
+      <div class="section-title">
+        <span>Top 5 Prompt Paling Hemat Token</span>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Waktu</th>
+              <th>Surface</th>
+              <th>Model</th>
+              <th>Prompt (klik untuk baca penuh)</th>
+              <th>Token Baru (In+Out)</th>
+              <th>Calls</th>
+              <th>Context %</th>
+            </tr>
+          </thead>
+          <tbody id="topEconomicalBody"></tbody>
         </table>
       </div>
     </section>
@@ -853,6 +873,24 @@
           <td><code>${escapeHtml(r.model)}</code></td>
           <td class="prompt-cell" data-idx="${r._idx}">${escapeHtml(r.prompt || "(tanpa teks)")}</td>
           <td><strong style="color:var(--red)">${fmtNum(r.billableTokens)}</strong></td>
+          <td>${r.modelCalls || 0}x</td>
+          <td>${Number(r.contextPct || 0).toFixed(1)}%</td>
+        </tr>
+      `).join("") : `<tr><td colspan="7" class="empty">Belum ada data prompt.</td></tr>`;
+
+      const top5Hemat = [...records]
+        .filter(r => (r.billableTokens || 0) > 0 && (r.prompt || "").trim().length > 0)
+        .sort((a, b) => (a.billableTokens || 0) - (b.billableTokens || 0))
+        .slice(0, 5);
+
+      const topHematBody = document.getElementById("topEconomicalBody");
+      topHematBody.innerHTML = top5Hemat.length ? top5Hemat.map(r => `
+        <tr>
+          <td>${escapeHtml(fmtTime(r.timestamp))}</td>
+          <td><span class="badge badge-${escapeHtml(r.surface)}">${escapeHtml(r.surface)}</span></td>
+          <td><code>${escapeHtml(r.model)}</code></td>
+          <td class="prompt-cell" data-idx="${r._idx}">${escapeHtml(r.prompt || "(tanpa teks)")}</td>
+          <td><strong style="color:var(--green)">${fmtNum(r.billableTokens)}</strong></td>
           <td>${r.modelCalls || 0}x</td>
           <td>${Number(r.contextPct || 0).toFixed(1)}%</td>
         </tr>
