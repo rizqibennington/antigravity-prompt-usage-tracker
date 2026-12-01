@@ -724,9 +724,9 @@
     // Populate model filter dropdown
     (function populateModelFilter() {
       const select = document.getElementById("modelFilter");
-      const uniqueModels = Array.from(new Set(records.map(r => r.model || "unknown"))).sort((a, b) => {
-        if (a === "unknown") return 1;
-        if (b === "unknown") return -1;
+      const uniqueModels = Array.from(new Set(records.map(r => r.model || "Model Lama (Takeout)"))).sort((a, b) => {
+        if (a === "Model Lama (Takeout)" || a === "unknown") return 1;
+        if (b === "Model Lama (Takeout)" || b === "unknown") return -1;
         return a.localeCompare(b);
       });
       const knownOpt = document.createElement("option");
@@ -927,8 +927,8 @@
       const map = {};
       for (let i = 0; i < records.length; i++) {
         const r = records[i];
-        const m = r.model || "unknown";
-        if (m === "unknown") continue;
+        const m = r.model || "Model Lama (Takeout)";
+        if (m === "unknown" || m === "Model Lama (Takeout)") continue;
         if (!map[m]) map[m] = { model: m, prompts: 0, billable: 0, input: 0, cache: 0, calls: 0 };
         map[m].prompts++;
         map[m].billable += (r.billableTokens || 0);
@@ -996,8 +996,8 @@
 
       filteredCache = records.filter(r => {
         if (activeSurface !== "ALL" && r.surface !== activeSurface) return false;
-        const m = r.model || "unknown";
-        if (activeModel === "KNOWN" && m === "unknown") return false;
+        const m = r.model || "Model Lama (Takeout)";
+        if (activeModel === "KNOWN" && (m === "unknown" || m === "Model Lama (Takeout)")) return false;
         if (activeModel !== "ALL" && activeModel !== "KNOWN" && m !== activeModel) return false;
         if (activeEff !== "ALL" && String(r.effRank) !== activeEff) return false;
         if (minTs > 0 && r._ts < minTs) return false;

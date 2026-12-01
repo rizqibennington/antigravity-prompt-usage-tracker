@@ -71,6 +71,18 @@ def clean_prompt_text(raw: str) -> str:
     return text[:300]
 
 
+def extract_model_from_settings(raw: str) -> str:
+    if not raw or "Model Selection" not in raw:
+        return ""
+    m = re.search(r"Model Selection`\s+from\s+.*?\s+to\s+(.+?)\.(?:\s|$|<)", raw)
+    if m:
+        name = m.group(1).strip().lower()
+        name = re.sub(r"[()]", "", name)
+        name = re.sub(r"\s+", "-", name).strip("-")
+        return name
+    return ""
+
+
 def parse_transcript_turns(transcript_path: str) -> list[dict]:
     """Parse transcript.jsonl into a list of user-turn summaries."""
     path = Path(transcript_path)
@@ -93,10 +105,15 @@ def parse_transcript_turns(transcript_path: str) -> list[dict]:
 
     turns = []
     current_turn = None
+    active_model = ""
 
     for step in steps:
         stype = step.get("type", "")
         if stype == "USER_INPUT":
+            raw_content = step.get("content", "")
+            detected = extract_model_from_settings(raw_content)
+            if detected:
+                active_model = detected
             if current_turn is not None:
                 turns.append(current_turn)
             current_turn = {
@@ -104,8 +121,8 @@ def parse_transcript_turns(transcript_path: str) -> list[dict]:
                 "last_step_index": step.get("step_index", 0),
                 "started_at": step.get("created_at", ""),
                 "ended_at": step.get("created_at", ""),
-                "prompt": clean_prompt_text(step.get("content", "")),
-                "model": "",
+                "prompt": clean_prompt_text(raw_content),
+                "model": active_model,
                 "input_tokens": 0,
                 "cache_read_tokens": 0,
                 "output_tokens": 0,
@@ -125,7 +142,10 @@ def parse_transcript_turns(transcript_path: str) -> list[dict]:
             if step.get("created_at"):
                 current_turn["ended_at"] = step["created_at"]
             if step.get("model"):
+                active_model = step["model"]
                 current_turn["model"] = step["model"]
+            elif not current_turn["model"] and active_model:
+                current_turn["model"] = active_model
 
     if current_turn is not None:
         turns.append(current_turn)
@@ -181,7 +201,9 @@ def record_turn(
     if dedup_key in existing_keys:
         return None
 
-    model = turn.get("model") or fallback_model or "unknown"
+    model = turn.get("model") or fallback_model or "Model Lama (Takeout)"
+    if model.lower() == "unknown":
+        model = "Model Lama (Takeout)"
     ctx_limit = get_context_limit(model, settings)
     ctx_tokens = turn.get("context_tokens", 0)
     ctx_pct = round((ctx_tokens / ctx_limit) * 100, 2) if ctx_limit > 0 else 0.0
