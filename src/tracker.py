@@ -71,6 +71,97 @@ def clean_prompt_text(raw: str) -> str:
     return text[:300]
 
 
+WRITE_TOOLS = {
+    "write_file",
+    "edit_file",
+    "write_to_file",
+    "replace_file_content",
+    "multi_replace_file_content",
+}
+EXEC_TOOLS = {
+    "run_command",
+    "invoke_subagent",
+    "run_workflow",
+}
+READ_TOOLS = {
+    "read_file",
+    "view_file",
+    "grep_search",
+    "list_dir",
+    "find_by_name",
+    "search_web",
+    "view_file_outline",
+    "view_code_item",
+    "read_url_content",
+}
+
+
+def compute_work_efficiency(
+    billable_tokens: int,
+    input_tokens: int,
+    cache_read_tokens: int,
+    output_tokens: int,
+    model_calls: int,
+    write_edits: int,
+    cmd_runs: int,
+    read_ops: int,
+) -> dict:
+    """
+    Fair, work-aware efficiency scoring.
+    Distinguishes productive big tasks (many edits/commands/outputs) from true waste
+    (high tokens spent with tiny output, cold cache miss, or excessive spinning loops).
+    """
+    tot_in_cache = input_tokens + cache_read_tokens
+    cache_hit_pct = round((cache_read_tokens / tot_in_cache) * 100, 1) if tot_in_cache > 0 else 0.0
+
+    # Weighted concrete work delivered in this turn
+    work_units = (
+        1.0
+        + (write_edits * 2.5)
+        + (cmd_runs * 1.5)
+        + (min(read_ops, 8) * 0.4)
+        + (output_tokens / 800.0)
+    )
+    work_units = round(work_units, 2)
+    tokens_per_work = round(billable_tokens / work_units) if work_units > 0 else billable_tokens
+
+    # Determine fair class + clear reason
+    reasons = []
+    if write_edits > 0:
+        reasons.append(f"{write_edits} edit/tulis file")
+    if cmd_runs > 0:
+        reasons.append(f"{cmd_runs} command")
+    if read_ops > 0:
+        reasons.append(f"{read_ops} baca/cari")
+    if cache_hit_pct < 30 and input_tokens >= 30_000:
+        reasons.append(f"cache rendah ({cache_hit_pct:.0f}%)")
+    elif cache_hit_pct >= 80:
+        reasons.append(f"cache tinggi ({cache_hit_pct:.0f}%)")
+    if model_calls >= 12 and (write_edits + cmd_runs) <= 2:
+        reasons.append(f"loop panjang ({model_calls}x)")
+
+    if tokens_per_work <= 12_000 and billable_tokens < 80_000:
+        rank, label = 1, "Sangat Efisien"
+    elif billable_tokens >= 60_000 and work_units >= 5.0 and tokens_per_work <= 30_000:
+        rank, label = 2, "Produktif (Tugas Besar)"
+    elif tokens_per_work <= 30_000:
+        rank, label = 3, "Wajar"
+    elif tokens_per_work <= 65_000 and not (billable_tokens >= 150_000 and work_units < 3.0):
+        rank, label = 4, "Overhead"
+    else:
+        rank, label = 5, "Boros"
+
+    reason_text = ", ".join(reasons) if reasons else f"output {output_tokens} token"
+    return {
+        "workUnits": work_units,
+        "tokensPerWorkUnit": tokens_per_work,
+        "cacheHitPct": cache_hit_pct,
+        "efficiencyRank": rank,
+        "efficiencyLabel": label,
+        "efficiencyReason": f"{tokens_per_work:,} tok/unit kerja ({reason_text})",
+    }
+
+
 def extract_model_from_settings(raw: str) -> str:
     if not raw or "Model Selection" not in raw:
         return ""
@@ -128,6 +219,9 @@ def parse_transcript_turns(transcript_path: str) -> list[dict]:
                 "output_tokens": 0,
                 "context_tokens": 0,
                 "model_calls": 0,
+                "write_edits": 0,
+                "cmd_runs": 0,
+                "read_ops": 0,
             }
         elif stype == "PLANNER_RESPONSE" and current_turn is not None:
             inp = int(step.get("input_tokens") or 0)
@@ -138,6 +232,14 @@ def parse_transcript_turns(transcript_path: str) -> list[dict]:
             current_turn["output_tokens"] += out
             current_turn["context_tokens"] = inp + cache
             current_turn["model_calls"] += 1
+            for tc in (step.get("tool_calls") or []):
+                tname = str(tc.get("name") or "").lower()
+                if tname in WRITE_TOOLS:
+                    current_turn["write_edits"] += 1
+                elif tname in EXEC_TOOLS:
+                    current_turn["cmd_runs"] += 1
+                elif tname in READ_TOOLS:
+                    current_turn["read_ops"] += 1
             current_turn["last_step_index"] = step.get("step_index", current_turn["last_step_index"])
             if step.get("created_at"):
                 current_turn["ended_at"] = step["created_at"]
@@ -231,6 +333,7 @@ def upsert_records(records: list[dict], new_recs: list[dict]) -> tuple[list[dict
             if (
                 int(r.get("lastStepIndex", 0)) > int(prev.get("lastStepIndex", 0))
                 or int(r.get("totalTokens", 0)) > int(prev.get("totalTokens", 0))
+                or ("workUnits" in r and "workUnits" not in prev)
             ):
                 by_key[k] = r
                 changed += 1
@@ -324,6 +427,21 @@ def record_turn(
 
     ts = turn.get("ended_at") or datetime.now(timezone.utc).isoformat()
     prompt_text = turn.get("prompt") or clean_prompt_text(fallback_prompt)
+    write_edits = int(turn.get("write_edits", 0))
+    cmd_runs = int(turn.get("cmd_runs", 0))
+    read_ops = int(turn.get("read_ops", 0))
+    model_calls = int(turn.get("model_calls", 0))
+
+    eff = compute_work_efficiency(
+        billable_tokens=billable_tokens,
+        input_tokens=inp,
+        cache_read_tokens=cache,
+        output_tokens=out,
+        model_calls=model_calls,
+        write_edits=write_edits,
+        cmd_runs=cmd_runs,
+        read_ops=read_ops,
+    )
 
     rec = {
         "id": dedup_key,
@@ -334,7 +452,10 @@ def record_turn(
         "model": model,
         "cwd": cwd or "",
         "prompt": prompt_text,
-        "modelCalls": turn.get("model_calls", 0),
+        "modelCalls": model_calls,
+        "writeEdits": write_edits,
+        "cmdRuns": cmd_runs,
+        "readOps": read_ops,
         "inputTokens": inp,
         "cacheReadTokens": cache,
         "outputTokens": out,
@@ -344,6 +465,7 @@ def record_turn(
         "contextLimit": ctx_limit,
         "contextPct": ctx_pct,
         "turnBudgetPct": turn_budget_pct,
+        **eff,
     }
     return rec
 

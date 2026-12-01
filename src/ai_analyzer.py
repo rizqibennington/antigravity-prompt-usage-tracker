@@ -50,12 +50,15 @@ def compute_analytics(records: list[dict]) -> dict:
         "outputTokens": 0,
         "cacheReadTokens": 0,
         "modelCalls": 0,
+        "workUnitsSum": 0.0,
+        "writeEdits": 0,
+        "cmdRuns": 0,
         "contextPctSum": 0.0,
         "maxBillable": 0,
     })
 
     for r in records:
-        m = r.get("model") or "unknown"
+        m = r.get("model") or "Model Lama (Takeout)"
         d = by_model[m]
         d["model"] = m
         d["prompts"] += 1
@@ -65,6 +68,9 @@ def compute_analytics(records: list[dict]) -> dict:
         d["outputTokens"] += int(r.get("outputTokens", 0))
         d["cacheReadTokens"] += int(r.get("cacheReadTokens", 0))
         d["modelCalls"] += int(r.get("modelCalls", 0))
+        d["workUnitsSum"] += float(r.get("workUnits", 1.0))
+        d["writeEdits"] += int(r.get("writeEdits", 0))
+        d["cmdRuns"] += int(r.get("cmdRuns", 0))
         d["contextPctSum"] += float(r.get("contextPct", 0.0))
         if bill > d["maxBillable"]:
             d["maxBillable"] = bill
@@ -75,6 +81,8 @@ def compute_analytics(records: list[dict]) -> dict:
         tot_in_cache = d["inputTokens"] + d["cacheReadTokens"]
         cache_hit = round((d["cacheReadTokens"] / tot_in_cache) * 100, 1) if tot_in_cache > 0 else 0.0
         avg_bill = round(d["billableTokens"] / p)
+        avg_work = round(d["workUnitsSum"] / p, 2)
+        tok_per_work = round(d["billableTokens"] / d["workUnitsSum"]) if d["workUnitsSum"] > 0 else avg_bill
         avg_calls = round(d["modelCalls"] / p, 2)
         avg_ctx = round(d["contextPctSum"] / p, 2)
         model_stats.append({
@@ -82,40 +90,49 @@ def compute_analytics(records: list[dict]) -> dict:
             "prompts": d["prompts"],
             "totalBillable": d["billableTokens"],
             "avgBillablePerPrompt": avg_bill,
+            "avgWorkUnitsPerPrompt": avg_work,
+            "tokensPerWorkUnit": tok_per_work,
+            "writeEdits": d["writeEdits"],
+            "cmdRuns": d["cmdRuns"],
             "avgCallsPerPrompt": avg_calls,
             "avgContextPct": avg_ctx,
             "cacheHitPct": cache_hit,
             "maxBillable": d["maxBillable"],
         })
 
-    model_stats.sort(key=lambda x: x["avgBillablePerPrompt"], reverse=True)
+    model_stats.sort(key=lambda x: x["tokensPerWorkUnit"], reverse=True)
 
-    # Top 8 most expensive prompts (prefer known models, fallback all)
-    known = [r for r in records if (r.get("model") or "unknown") != "unknown" and int(r.get("billableTokens", 0)) > 0]
+    # Top 8 most wasteful prompts based on work-adjusted cost (tokensPerWorkUnit) with significant token spend
+    known = [r for r in records if (r.get("model") or "") not in ("", "unknown", "Model Lama (Takeout)") and int(r.get("billableTokens", 0)) >= 20000]
     pool = known if known else records
-    top_expensive = sorted(pool, key=lambda x: int(x.get("billableTokens", 0)), reverse=True)[:8]
+    top_wasteful = sorted(pool, key=lambda x: int(x.get("tokensPerWorkUnit", x.get("billableTokens", 0))), reverse=True)[:8]
     top_samples = [
         {
             "model": r.get("model"),
             "surface": r.get("surface"),
             "billableTokens": r.get("billableTokens"),
+            "workUnits": r.get("workUnits", 1.0),
+            "tokensPerWorkUnit": r.get("tokensPerWorkUnit", r.get("billableTokens", 0)),
+            "efficiencyLabel": r.get("efficiencyLabel", ""),
+            "efficiencyReason": r.get("efficiencyReason", ""),
             "modelCalls": r.get("modelCalls"),
-            "contextPct": r.get("contextPct"),
+            "cacheHitPct": r.get("cacheHitPct", 0),
             "prompt": (r.get("prompt") or "")[:160],
         }
-        for r in top_expensive
+        for r in top_wasteful
     ]
 
     high_ctx_count = sum(1 for r in records if float(r.get("contextPct", 0)) >= 50.0)
-    multi_call_count = sum(1 for r in records if int(r.get("modelCalls", 0)) >= 5)
+    multi_call_count = sum(1 for r in records if int(r.get("modelCalls", 0)) >= 10 and int(r.get("writeEdits", 0)) + int(r.get("cmdRuns", 0)) <= 2)
 
     return {
         "totalRecords": len(records),
         "knownModelRecords": len(known),
         "highContextTurns": high_ctx_count,
-        "heavyAgentLoopTurns": multi_call_count,
-        "modelStats": [m for m in model_stats if m["model"] != "unknown"],
-        "topExpensivePrompts": top_samples,
+        "heavySpinningLoopTurns": multi_call_count,
+        "scoringNote": "tokensPerWorkUnit = billableTokens / workUnits (menghitung edit/tulis file, eksekusi command, riset, dan output). Semakin kecil tokensPerWorkUnit = semakin efisien/value for money. Tugas besar yang banyak edit/command dianggap produktif, bukan boros.",
+        "modelStats": [m for m in model_stats if m["model"] not in ("unknown", "Model Lama (Takeout)")],
+        "topWastefulPrompts": top_samples,
     }
 
 
@@ -220,9 +237,11 @@ def run_ai_analysis() -> dict:
     if env.get("GROQ_API_KEY"):
         try:
             groq_prompt = (
-                "Kamu analis efisiensi token AI. Berdasarkan data JSON pemakaian model & prompt berikut, "
-                "identifikasi singkat (max 250 kata, bahasa Indonesia): (1) model paling boros vs paling hemat per prompt, "
-                "(2) kenapa prompt termahal bisa boros (context bloat atau terlalu banyak tool calls/loop).\n\n"
+                "Kamu analis efisiensi token AI yang adil berbasis HASIL KERJA (work-aware). "
+                "Jangan menilai boros hanya dari besaran token mentah — lihat `tokensPerWorkUnit` (biaya per unit kerja nyata: edit/tulis file, eksekusi command, output) dan `cacheHitPct`. "
+                "Berdasarkan data JSON berikut, identifikasi singkat (max 250 kata, bahasa Indonesia): "
+                "(1) model mana yang paling efisien vs paling boros PER UNIT KERJA (`tokensPerWorkUnit`), "
+                "(2) penyebab pemborosan nyata (cache miss 0% pada pertanyaan pendek, atau loop muter-muter tanpa hasil kerja).\n\n"
                 f"DATA:\n{stats_json}"
             )
             groq_out = call_groq(env["GROQ_API_KEY"], groq_prompt)
@@ -247,7 +266,9 @@ def run_ai_analysis() -> dict:
 
     # Step 3: Gemini -> Synthesize everything into strict JSON schema
     synthesis_prompt = (
-        "Kamu adalah AI Usage & Cost Optimizer untuk Google Antigravity.\n"
+        "Kamu adalah AI Usage & Cost Optimizer untuk Google Antigravity yang menilai secara ADIL berdasarkan HASIL KERJA.\n"
+        "PENTING: Jangan mencap tugas besar (banyak edit/tulis file/command/output) sebagai boros hanya karena total tokennya besar. "
+        "Gunakan `tokensPerWorkUnit` (token per unit kerja nyata) sebagai patokan utama efisiensi dan Value for Money!\n"
         "Gabungkan data statistik aktual user DAN insight dari analis lain (jika ada) menjadi JSON valid berbahasa Indonesia.\n"
         "Format JSON WAJIB persis seperti ini:\n"
         "{\n"

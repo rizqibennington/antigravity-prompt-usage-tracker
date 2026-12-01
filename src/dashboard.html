@@ -282,6 +282,7 @@
     .badge-Unknown { background: rgba(148, 163, 184, 0.16); color: var(--muted); }
     .badge-hemat { background: rgba(52, 211, 153, 0.16); color: var(--green); }
     .badge-value { background: rgba(56, 189, 248, 0.16); color: var(--accent); }
+    .badge-wajar { background: rgba(167, 139, 250, 0.16); color: var(--purple); }
     .badge-sedang { background: rgba(251, 191, 36, 0.16); color: var(--amber); }
     .badge-boros { background: rgba(248, 113, 113, 0.16); color: var(--red); }
 
@@ -562,14 +563,14 @@
     <section id="tab-models" class="tab-panel">
       <div class="card chart-card" style="margin-bottom:20px;">
         <div class="chart-header">
-          <div class="card-label">Visualisasi Rata-rata Token Baru per Prompt (per Model)</div>
-          <span class="card-sub">Semakin pendek bar = semakin hemat</span>
+          <div class="card-label">Visualisasi Biaya per Unit Kerja Nyata (Token / Unit Kerja)</div>
+          <span class="card-sub">Adil untuk tugas besar — semakin pendek bar = semakin tinggi value for money</span>
         </div>
         <div id="modelBarChart"></div>
       </div>
 
       <div class="section-title">
-        <span>Perbandingan Efisiensi Model (Value for Money Leaderboard)</span>
+        <span>Perbandingan Efisiensi Model (Work-Adjusted Value for Money)</span>
         <label class="toggle-label">
           <input type="checkbox" id="hideSmallSample" /> Sembunyikan sample &lt; 5 prompt
         </label>
@@ -579,11 +580,11 @@
           <thead>
             <tr>
               <th class="sortable" data-msort="model">Model <span class="sort-arrow">⇅</span></th>
-              <th class="sortable" data-msort="prompts">Jumlah Prompt <span class="sort-arrow">⇅</span></th>
-              <th class="sortable active" data-msort="avgBill">Rata-rata Token / Prompt <span class="sort-arrow">▲</span></th>
-              <th class="sortable" data-msort="avgCalls">Rata-rata Loop <span class="sort-arrow">⇅</span></th>
+              <th class="sortable" data-msort="prompts">Prompt <span class="sort-arrow">⇅</span></th>
+              <th class="sortable active" data-msort="tokPerWork">Token / Unit Kerja <span class="sort-arrow">▲</span></th>
+              <th class="sortable" data-msort="avgWork">Hasil Kerja / Prompt <span class="sort-arrow">⇅</span></th>
+              <th class="sortable" data-msort="avgBill">Rata-rata Token <span class="sort-arrow">⇅</span></th>
               <th class="sortable" data-msort="cacheHit">Cache Hit % <span class="sort-arrow">⇅</span></th>
-              <th class="sortable" data-msort="billable">Total Token Baru <span class="sort-arrow">⇅</span></th>
               <th>Status Efisiensi</th>
             </tr>
           </thead>
@@ -592,7 +593,7 @@
       </div>
 
       <div class="section-title">
-        <span>Top 5 Prompt Paling Boros Token</span>
+        <span>Top 5 Prompt Paling Boros (Biaya Tinggi vs Hasil Kerja Minim)</span>
       </div>
       <div class="table-wrap" style="margin-bottom:24px;">
         <table>
@@ -602,9 +603,9 @@
               <th>Surface</th>
               <th>Model</th>
               <th>Prompt (klik untuk baca penuh)</th>
-              <th>Token Baru (In+Out)</th>
-              <th>Calls</th>
-              <th>Context %</th>
+              <th>Token / Unit Kerja</th>
+              <th>Hasil Kerja</th>
+              <th>Total Token Baru</th>
             </tr>
           </thead>
           <tbody id="topExpensiveBody"></tbody>
@@ -612,7 +613,7 @@
       </div>
 
       <div class="section-title">
-        <span>Top 5 Prompt Paling Hemat Token</span>
+        <span>Top 5 Prompt Paling Produktif &amp; Efisien (Hasil Kerja Besar, Token Ringan)</span>
       </div>
       <div class="table-wrap">
         <table>
@@ -622,9 +623,9 @@
               <th>Surface</th>
               <th>Model</th>
               <th>Prompt (klik untuk baca penuh)</th>
-              <th>Token Baru (In+Out)</th>
-              <th>Calls</th>
-              <th>Context %</th>
+              <th>Token / Unit Kerja</th>
+              <th>Hasil Kerja</th>
+              <th>Total Token Baru</th>
             </tr>
           </thead>
           <tbody id="topEconomicalBody"></tbody>
@@ -654,10 +655,11 @@
 
         <select class="filter-select" id="effFilter" title="Filter Efisiensi Prompt">
           <option value="ALL">Semua Efisiensi</option>
-          <option value="1">Sangat Hemat (&lt;15k)</option>
-          <option value="2">Hemat (15k–50k)</option>
-          <option value="3">Agak Boros (50k–150k)</option>
-          <option value="4">Boros (&ge;150k)</option>
+          <option value="1">Sangat Efisien</option>
+          <option value="2">Produktif (Tugas Besar)</option>
+          <option value="3">Wajar</option>
+          <option value="4">Overhead</option>
+          <option value="5">Boros</option>
         </select>
 
         <select class="per-page" id="perPageSelect" title="Baris per halaman">
@@ -730,11 +732,31 @@
     const budgetDay = settings.daily_token_budget || 20000000;
 
     function classifyPrompt(r) {
+      // Use backend work-aware efficiency score if available (accounts for file edits, commands, reads, output & cache)
+      const rankToCls = {
+        1: "badge-hemat",
+        2: "badge-value",
+        3: "badge-wajar",
+        4: "badge-sedang",
+        5: "badge-boros"
+      };
+      if (r.efficiencyRank && r.efficiencyLabel) {
+        return {
+          rank: Number(r.efficiencyRank),
+          label: r.efficiencyLabel,
+          cls: rankToCls[Number(r.efficiencyRank)] || "badge-wajar",
+          reason: r.efficiencyReason || ""
+        };
+      }
       const b = Number(r.billableTokens || 0);
-      if (b < 15000) return { rank: 1, label: "Sangat Hemat", cls: "badge-hemat" };
-      if (b < 50000) return { rank: 2, label: "Hemat", cls: "badge-value" };
-      if (b < 150000) return { rank: 3, label: "Agak Boros", cls: "badge-sedang" };
-      return { rank: 4, label: "Boros", cls: "badge-boros" };
+      const out = Number(r.outputTokens || 0);
+      const wu = Math.max(1, 1 + out / 800);
+      const tpw = Math.round(b / wu);
+      if (tpw <= 12000 && b < 80000) return { rank: 1, label: "Sangat Efisien", cls: "badge-hemat", reason: `${fmtNum(tpw)} tok/unit kerja` };
+      if (b >= 60000 && wu >= 5 && tpw <= 30000) return { rank: 2, label: "Produktif (Tugas Besar)", cls: "badge-value", reason: `${fmtNum(tpw)} tok/unit kerja` };
+      if (tpw <= 30000) return { rank: 3, label: "Wajar", cls: "badge-wajar", reason: `${fmtNum(tpw)} tok/unit kerja` };
+      if (tpw <= 65000) return { rank: 4, label: "Overhead", cls: "badge-sedang", reason: `${fmtNum(tpw)} tok/unit kerja` };
+      return { rank: 5, label: "Boros", cls: "badge-boros", reason: `${fmtNum(tpw)} tok/unit kerja` };
     }
 
     // Pre-index records once for fast filtering & sorting (exclude 0-token legacy records)
@@ -747,9 +769,12 @@
           ...r,
           _idx: idx,
           _ts: Date.parse(r.timestamp) || 0,
+          workUnits: Number(r.workUnits || 1),
+          tokensPerWorkUnit: Number(r.tokensPerWorkUnit || r.billableTokens || 0),
           effRank: eff.rank,
           _effLabel: eff.label,
           _effCls: eff.cls,
+          _effReason: eff.reason,
           _search: `${r.prompt || ""} ${r.model || ""} ${r.surface || ""} ${eff.label}`.toLowerCase()
         };
       });
@@ -767,7 +792,7 @@
     let renderedTabs = { overview: false, models: false, history: false };
 
     let modelListCache = [];
-    let modelSortKey = "avgBill";
+    let modelSortKey = "tokPerWork";
     let modelSortDir = "asc";
     let hideSmallSample = false;
 
@@ -819,9 +844,9 @@
     }
 
     function openPromptModal(rec) {
-      document.getElementById("modalTitle").textContent = `${rec.surface || "-"} · ${rec.model || "unknown"}`;
+      document.getElementById("modalTitle").textContent = `${rec.surface || "-"} · ${rec.model || "Model Lama (Takeout)"} · ${rec._effLabel || ""}`;
       document.getElementById("modalMeta").textContent =
-        `${fmtTime(rec.timestamp)} · Token Baru: ${fmtNum(rec.billableTokens)} · Cache: ${fmtNum(rec.cacheReadTokens)} · Calls: ${rec.modelCalls || 0}x`;
+        `${fmtTime(rec.timestamp)} · Token Baru: ${fmtNum(rec.billableTokens)} · Cache: ${fmtNum(rec.cacheReadTokens)} · Calls: ${rec.modelCalls || 0}x · Kerja: ${rec.workUnits.toFixed(1)} unit (${rec.writeEdits || 0} edit, ${rec.cmdRuns || 0} cmd, ${rec.readOps || 0} baca) · ${rec._effReason || ""}`;
       document.getElementById("modalBody").textContent = rec.prompt || "(tanpa teks)";
       document.getElementById("promptModal").classList.add("open");
     }
@@ -941,29 +966,30 @@
         }
       });
 
-      const maxAvg = Math.max(...modelListCache.map(x => x.avgBill), 1);
-      const minAvgEligible = Math.min(...modelListCache.filter(x => x.prompts >= 5).map(x => x.avgBill), Infinity);
+      const maxTpw = Math.max(...modelListCache.map(x => x.tokPerWork), 1);
+      const minTpwEligible = Math.min(...modelListCache.filter(x => x.prompts >= 5).map(x => x.tokPerWork), Infinity);
       tbody.innerHTML = filtered.map(d => {
-        let badge = `<span class="badge badge-sedang">Moderat</span>`;
+        let badge = `<span class="badge badge-wajar">Seimbang</span>`;
         if (d.prompts < 5) badge = `<span class="badge badge-Unknown">Sample Sedikit (${d.prompts})</span>`;
-        else if (d.avgBill === minAvgEligible) badge = `<span class="badge badge-hemat">Paling Hemat</span>`;
-        else if (d.model.includes("flash") || d.avgBill <= maxAvg * 0.45) badge = `<span class="badge badge-value">Value for Money</span>`;
-        else if (d.avgBill >= maxAvg * 0.7) badge = `<span class="badge badge-boros">Paling Boros</span>`;
+        else if (d.tokPerWork === minTpwEligible) badge = `<span class="badge badge-hemat">Best Value</span>`;
+        else if (d.tokPerWork <= 18000) badge = `<span class="badge badge-value">Efisien</span>`;
+        else if (d.tokPerWork >= maxTpw * 0.7 || d.tokPerWork > 40000) badge = `<span class="badge badge-boros">Kurang Efisien</span>`;
+        else badge = `<span class="badge badge-sedang">Moderat</span>`;
 
-        const barW = Math.min(100, (d.avgBill / maxAvg) * 100);
+        const barW = Math.min(100, (d.tokPerWork / maxTpw) * 100);
         return `
           <tr>
             <td><code>${escapeHtml(d.model)}</code></td>
             <td>${d.prompts}</td>
             <td>
               <div class="ctx-bar">
-                <div class="ctx-mini"><div class="ctx-mini-fill" style="width:${barW}%;background:${d.avgBill >= maxAvg * 0.7 ? 'var(--red)' : 'var(--accent)'}"></div></div>
-                <strong>${fmtNum(Math.round(d.avgBill))}</strong>
+                <div class="ctx-mini"><div class="ctx-mini-fill" style="width:${barW}%;background:${d.tokPerWork >= maxTpw * 0.7 ? 'var(--red)' : 'var(--accent)'}"></div></div>
+                <strong>${fmtNum(Math.round(d.tokPerWork))}</strong>
               </div>
             </td>
-            <td>${d.avgCalls.toFixed(1)}x</td>
+            <td>${d.avgWork.toFixed(1)} unit <span style="color:var(--muted)">(${d.avgCalls.toFixed(1)}x)</span></td>
+            <td>${fmtNum(Math.round(d.avgBill))}</td>
             <td>${d.cacheHit.toFixed(1)}%</td>
-            <td>${fmtNum(d.billable)}</td>
             <td>${badge}</td>
           </tr>
         `;
@@ -979,27 +1005,31 @@
         const r = records[i];
         const m = r.model || "Model Lama (Takeout)";
         if (m === "unknown" || m === "Model Lama (Takeout)") continue;
-        if (!map[m]) map[m] = { model: m, prompts: 0, billable: 0, input: 0, cache: 0, calls: 0 };
+        if (!map[m]) map[m] = { model: m, prompts: 0, billable: 0, input: 0, cache: 0, calls: 0, workSum: 0 };
         map[m].prompts++;
         map[m].billable += (r.billableTokens || 0);
         map[m].input += (r.inputTokens || 0);
         map[m].cache += (r.cacheReadTokens || 0);
         map[m].calls += (r.modelCalls || 0);
+        map[m].workSum += (r.workUnits || 1);
       }
 
       modelListCache = Object.values(map).map(d => {
         const avgBill = d.billable / d.prompts;
         const avgCalls = d.calls / d.prompts;
+        const avgWork = d.workSum / d.prompts;
+        const tokPerWork = d.workSum > 0 ? (d.billable / d.workSum) : avgBill;
         const cacheHit = (d.input + d.cache) > 0 ? (d.cache / (d.input + d.cache)) * 100 : 0;
-        return { ...d, avgBill, avgCalls, cacheHit };
+        return { ...d, avgBill, avgCalls, avgWork, tokPerWork, cacheHit };
       });
 
       renderModelLeaderboardRows();
       renderModelBarChart();
 
+      // Top 5 Most Wasteful (highest tokens per unit of real work among significant spend >= 20k)
       const top5 = [...records]
-        .filter(r => (r.billableTokens || 0) > 0)
-        .sort((a, b) => (b.billableTokens || 0) - (a.billableTokens || 0))
+        .filter(r => (r.billableTokens || 0) >= 20000)
+        .sort((a, b) => (b.tokensPerWorkUnit || 0) - (a.tokensPerWorkUnit || 0))
         .slice(0, 5);
 
       const topBody = document.getElementById("topExpensiveBody");
@@ -1009,15 +1039,16 @@
           <td><span class="badge badge-${escapeHtml(r.surface)}">${escapeHtml(r.surface)}</span></td>
           <td><code>${escapeHtml(r.model)}</code></td>
           <td class="prompt-cell" data-idx="${r._idx}">${escapeHtml(r.prompt || "(tanpa teks)")}</td>
-          <td><strong style="color:var(--red)">${fmtNum(r.billableTokens)}</strong></td>
-          <td>${r.modelCalls || 0}x</td>
-          <td>${Number(r.contextPct || 0).toFixed(1)}%</td>
+          <td><strong style="color:var(--red)">${fmtNum(r.tokensPerWorkUnit)}</strong>/unit</td>
+          <td>${r.workUnits.toFixed(1)} unit <span style="color:var(--muted)">(${r.writeEdits || 0}e/${r.cmdRuns || 0}c)</span></td>
+          <td>${fmtNum(r.billableTokens)}</td>
         </tr>
-      `).join("") : `<tr><td colspan="7" class="empty">Belum ada data prompt.</td></tr>`;
+      `).join("") : `<tr><td colspan="7" class="empty">Belum ada data prompt boros.</td></tr>`;
 
+      // Top 5 Most Productive & Efficient (lowest tokens/work-unit among substantial real work >= 3 units)
       const top5Hemat = [...records]
-        .filter(r => (r.billableTokens || 0) > 0 && (r.prompt || "").trim().length > 0)
-        .sort((a, b) => (a.billableTokens || 0) - (b.billableTokens || 0))
+        .filter(r => (r.billableTokens || 0) > 0 && (r.workUnits || 0) >= 3.0 && (r.prompt || "").trim().length > 0)
+        .sort((a, b) => (a.tokensPerWorkUnit || 0) - (b.tokensPerWorkUnit || 0))
         .slice(0, 5);
 
       const topHematBody = document.getElementById("topEconomicalBody");
@@ -1027,11 +1058,11 @@
           <td><span class="badge badge-${escapeHtml(r.surface)}">${escapeHtml(r.surface)}</span></td>
           <td><code>${escapeHtml(r.model)}</code></td>
           <td class="prompt-cell" data-idx="${r._idx}">${escapeHtml(r.prompt || "(tanpa teks)")}</td>
-          <td><strong style="color:var(--green)">${fmtNum(r.billableTokens)}</strong></td>
-          <td>${r.modelCalls || 0}x</td>
-          <td>${Number(r.contextPct || 0).toFixed(1)}%</td>
+          <td><strong style="color:var(--green)">${fmtNum(r.tokensPerWorkUnit)}</strong>/unit</td>
+          <td>${r.workUnits.toFixed(1)} unit <span style="color:var(--muted)">(${r.writeEdits || 0}e/${r.cmdRuns || 0}c)</span></td>
+          <td>${fmtNum(r.billableTokens)}</td>
         </tr>
-      `).join("") : `<tr><td colspan="7" class="empty">Belum ada data prompt.</td></tr>`;
+      `).join("") : `<tr><td colspan="7" class="empty">Belum ada data prompt produktif.</td></tr>`;
     }
 
     function applyFilter() {
@@ -1105,7 +1136,7 @@
         const ctxPct = Number(r.contextPct || 0);
         const ctxCol = colorForPct(ctxPct);
         const turnPct = Number(r.turnBudgetPct || 0);
-        const effTip = `${fmtNum(r.billableTokens)} token baru · ${r.modelCalls || 0}x loop`;
+        const effTip = r._effReason || `${fmtNum(r.tokensPerWorkUnit)} tok/unit kerja · ${r.modelCalls || 0}x loop`;
         return `
           <tr>
             <td>${escapeHtml(fmtTime(r.timestamp))}</td>
@@ -1347,7 +1378,7 @@
         const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i);
         const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
         const label = d.toLocaleDateString("id-ID", { day: "2-digit", month: "short" });
-        const item = { key, label, tokens: 0, prompts: 0, avg: 0 };
+        const item = { key, label, tokens: 0, prompts: 0, workSum: 0, avg: 0, avgPerPrompt: 0 };
         days.push(item);
         dayMap[key] = item;
       }
@@ -1359,21 +1390,24 @@
         const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
         if (dayMap[key]) {
           dayMap[key].tokens += (r.billableTokens || 0);
+          dayMap[key].workSum += (r.workUnits || 1);
           dayMap[key].prompts++;
         }
       }
 
       days.forEach(d => {
-        d.avg = d.prompts > 0 ? Math.round(d.tokens / d.prompts) : 0;
+        d.avgPerPrompt = d.prompts > 0 ? Math.round(d.tokens / d.prompts) : 0;
+        d.avg = d.workSum > 0 ? Math.round(d.tokens / d.workSum) : 0;
       });
 
       const activeDays = days.filter(d => d.prompts > 0);
       const totalTokens30 = days.reduce((s, d) => s + d.tokens, 0);
       const totalPrompts30 = days.reduce((s, d) => s + d.prompts, 0);
-      const overallAvg = totalPrompts30 > 0 ? Math.round(totalTokens30 / totalPrompts30) : 0;
+      const totalWork30 = days.reduce((s, d) => s + d.workSum, 0);
+      const overallAvg = totalWork30 > 0 ? Math.round(totalTokens30 / totalWork30) : 0;
 
       document.getElementById("dailyChartSub").textContent =
-        `30h: ${fmtNum(totalTokens30)} token · ${totalPrompts30} prompt · rata-rata ${fmtNum(overallAvg)}/prompt`;
+        `30h: ${fmtNum(totalTokens30)} token · ${totalPrompts30} prompt · efisiensi ${fmtNum(overallAvg)} tok/unit kerja`;
 
       let worstDay = null, bestDay = null;
       if (activeDays.length) {
@@ -1383,10 +1417,10 @@
 
       insightsEl.innerHTML = activeDays.length ? `
         <div class="insight-chip" style="border-color:rgba(248,113,113,0.4);">
-          <span style="color:var(--red);">●</span> Paling Boros: <strong>${escapeHtml(worstDay.label)}</strong> (${fmtNum(worstDay.avg)}/prompt · ${fmtNum(worstDay.tokens)} · ${worstDay.prompts} prompt)
+          <span style="color:var(--red);">●</span> Paling Boros: <strong>${escapeHtml(worstDay.label)}</strong> (${fmtNum(worstDay.avg)} tok/unit kerja · ${fmtNum(worstDay.tokens)} · ${worstDay.prompts} prompt)
         </div>
         <div class="insight-chip" style="border-color:rgba(52,211,153,0.4);">
-          <span style="color:var(--green);">●</span> Paling Efisien: <strong>${escapeHtml(bestDay.label)}</strong> (${fmtNum(bestDay.avg)}/prompt · ${fmtNum(bestDay.tokens)} · ${bestDay.prompts} prompt)
+          <span style="color:var(--green);">●</span> Paling Efisien: <strong>${escapeHtml(bestDay.label)}</strong> (${fmtNum(bestDay.avg)} tok/unit kerja · ${fmtNum(bestDay.tokens)} · ${bestDay.prompts} prompt)
         </div>
       ` : "";
 
@@ -1394,7 +1428,7 @@
         legendEl.innerHTML = `
           <span><i class="legend-dot" style="background:#38bdf8"></i>Total Token (Bar)</span>
           <span><i class="legend-dot" style="background:#34d399"></i>Jumlah Prompt (Garis)</span>
-          <span><i class="legend-dot" style="background:#fbbf24"></i>Rata-rata/Prompt (Garis)</span>
+          <span><i class="legend-dot" style="background:#fbbf24"></i>Token / Unit Kerja (Garis)</span>
         `;
       } else if (dailyChartMode === "tokens") {
         legendEl.innerHTML = `<span><i class="legend-dot" style="background:#38bdf8"></i>Total Token Baru per Hari</span>`;
@@ -1402,7 +1436,7 @@
         legendEl.innerHTML = `<span><i class="legend-dot" style="background:#34d399"></i>Jumlah Prompt per Hari</span>`;
       } else {
         legendEl.innerHTML = `
-          <span><i class="legend-dot" style="background:#fbbf24"></i>Rata-rata Token / Prompt</span>
+          <span><i class="legend-dot" style="background:#fbbf24"></i>Biaya per Unit Kerja Nyata (Tok/Unit)</span>
           <span><i class="legend-dot" style="background:#f87171"></i>Hari Paling Boros</span>
           <span><i class="legend-dot" style="background:#34d399"></i>Hari Paling Efisien</span>
         `;
@@ -1449,8 +1483,8 @@
 
         const tip = `<strong>${escapeHtml(d.label)}</strong>${badgeNote}<br/>` +
           `<span style="color:#38bdf8;">●</span> Token: <strong>${fmtNum(d.tokens)}</strong><br/>` +
-          `<span style="color:#34d399;">●</span> Prompt: <strong>${d.prompts}</strong><br/>` +
-          `<span style="color:#fbbf24;">●</span> Rata-rata: <strong>${fmtNum(d.avg)}</strong>/prompt`;
+          `<span style="color:#34d399;">●</span> Prompt: <strong>${d.prompts}</strong> (${fmtNum(d.avgPerPrompt)}/prompt)<br/>` +
+          `<span style="color:#fbbf24;">●</span> Biaya Kerja: <strong>${fmtNum(d.avg)}</strong> tok/unit kerja`;
 
         if (dailyChartMode === "combo" || dailyChartMode === "tokens") {
           const h = d.tokens > 0 ? Math.max(3, (d.tokens / maxTok) * chartH) : 2;
@@ -1516,10 +1550,11 @@
     function renderEffDonutChart() {
       const wrap = document.getElementById("effDonutChart");
       const counts = [
-        { rank: 1, label: "Sangat Hemat", color: "#34d399", count: 0 },
-        { rank: 2, label: "Hemat", color: "#38bdf8", count: 0 },
-        { rank: 3, label: "Agak Boros", color: "#fbbf24", count: 0 },
-        { rank: 4, label: "Boros", color: "#f87171", count: 0 }
+        { rank: 1, label: "Sangat Efisien", color: "#34d399", count: 0 },
+        { rank: 2, label: "Produktif (Besar)", color: "#38bdf8", count: 0 },
+        { rank: 3, label: "Wajar", color: "#a78bfa", count: 0 },
+        { rank: 4, label: "Overhead", color: "#fbbf24", count: 0 },
+        { rank: 5, label: "Boros", color: "#f87171", count: 0 }
       ];
       for (let i = 0; i < records.length; i++) {
         const r = records[i];
@@ -1544,13 +1579,13 @@
         offset += len;
       });
 
-      const hematPct = (((counts[0].count + counts[1].count) / total) * 100).toFixed(0);
+      const goodPct = (((counts[0].count + counts[1].count + counts[2].count) / total) * 100).toFixed(0);
       const svg = `
         <svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">
           <circle cx="${cx}" cy="${cy}" r="${radius}" fill="none" stroke="#0b1120" stroke-width="${strokeW}"/>
           ${segs}
-          <text x="${cx}" y="${cy - 2}" fill="#f1f5f9" font-size="20" font-weight="700" text-anchor="middle">${hematPct}%</text>
-          <text x="${cx}" y="${cy + 15}" fill="#94a3b8" font-size="10" text-anchor="middle">Hemat</text>
+          <text x="${cx}" y="${cy - 2}" fill="#f1f5f9" font-size="20" font-weight="700" text-anchor="middle">${goodPct}%</text>
+          <text x="${cx}" y="${cy + 15}" fill="#94a3b8" font-size="10" text-anchor="middle">Sehat</text>
         </svg>
       `;
 
@@ -1574,31 +1609,31 @@
 
     function renderModelBarChart() {
       const wrap = document.getElementById("modelBarChart");
-      const list = [...modelListCache].sort((a, b) => b.avgBill - a.avgBill);
+      const list = [...modelListCache].sort((a, b) => b.tokPerWork - a.tokPerWork);
       if (!list.length) {
         wrap.innerHTML = `<div class="empty">Belum ada data model untuk divisualisasikan.</div>`;
         return;
       }
-      const maxAvg = Math.max(...list.map(x => x.avgBill), 1);
-      const rowH = 32, padL = 210, padR = 70, padT = 8;
+      const maxVal = Math.max(...list.map(x => x.tokPerWork), 1);
+      const rowH = 32, padL = 210, padR = 82, padT = 8;
       const W = 820, H = padT * 2 + list.length * rowH;
       const barArea = W - padL - padR;
 
       let rows = "";
       list.forEach((d, i) => {
         const y = padT + i * rowH;
-        const w = Math.max(6, (d.avgBill / maxAvg) * barArea);
+        const w = Math.max(6, (d.tokPerWork / maxVal) * barArea);
         let col = "#38bdf8";
-        if (d.avgBill >= maxAvg * 0.7) col = "#f87171";
-        else if (d.avgBill >= maxAvg * 0.45) col = "#fbbf24";
-        else if (d.avgBill <= maxAvg * 0.2) col = "#34d399";
-        const tip = `<strong>${escapeHtml(d.model)}</strong><br/>Rata-rata: ${fmtNum(Math.round(d.avgBill))} token/prompt<br/>Prompt: ${d.prompts} · Loop: ${d.avgCalls.toFixed(1)}x · Cache: ${d.cacheHit.toFixed(1)}%`;
+        if (d.tokPerWork >= maxVal * 0.7 || d.tokPerWork > 40000) col = "#f87171";
+        else if (d.tokPerWork >= maxVal * 0.45) col = "#fbbf24";
+        else if (d.tokPerWork <= 12000) col = "#34d399";
+        const tip = `<strong>${escapeHtml(d.model)}</strong><br/>Biaya Kerja: <strong>${fmtNum(Math.round(d.tokPerWork))}</strong> tok/unit<br/>Rata-rata: ${fmtNum(Math.round(d.avgBill))} tok · Hasil: ${d.avgWork.toFixed(1)} unit · Prompt: ${d.prompts}`;
 
         rows += `
           <text x="${padL - 10}" y="${y + 18}" fill="#cbd5e1" font-size="11.5" font-family="monospace" text-anchor="end">${escapeHtml(d.model)}</text>
           <rect x="${padL}" y="${y + 6}" width="${barArea}" height="16" rx="4" fill="#0b1120"/>
           <rect class="bar-rect" x="${padL}" y="${y + 6}" width="${w}" height="16" rx="4" fill="${col}" data-tip="${escapeHtml(tip)}"/>
-          <text x="${padL + w + 8}" y="${y + 18}" fill="#f1f5f9" font-size="11" font-weight="600">${fmtNum(Math.round(d.avgBill))}</text>
+          <text x="${padL + w + 8}" y="${y + 18}" fill="#f1f5f9" font-size="11" font-weight="600">${fmtNum(Math.round(d.tokPerWork))}/u</text>
         `;
       });
 
