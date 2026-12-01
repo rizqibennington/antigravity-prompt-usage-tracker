@@ -1370,10 +1370,14 @@
       if (currentPage < totalPages) { currentPage++; renderHistoryPage(); }
     });
 
+    function cleanPlain(s) {
+      return String(s || "").replace(/`+/g, "").replace(/\*\*/g, "");
+    }
+
     function renderAIBlock(currentAiData) {
       if (!currentAiData || !currentAiData.insights) return;
       const ins = currentAiData.insights;
-      document.getElementById("aiSummary").textContent = ins.summary || "-";
+      document.getElementById("aiSummary").textContent = cleanPlain(ins.summary || "-");
       const provs = currentAiData.providersUsed || [];
       document.getElementById("aiProviders").innerHTML =
         provs.map(p => `<span class="badge badge-value">${escapeHtml(p)}</span>`).join("") +
@@ -1383,27 +1387,27 @@
       const complex = ins.complexModel || ins.bestValueForMoney || {};
       const avoid = ins.avoidModel || ins.mostWasteful || {};
 
-      document.getElementById("aiDailyModel").textContent = daily.model || "-";
-      document.getElementById("aiDailyReason").textContent = daily.reason || "-";
-      document.getElementById("aiDailyUseWhen").textContent = daily.useWhen ? `Cocok untuk: ${daily.useWhen}` : "";
+      document.getElementById("aiDailyModel").textContent = cleanPlain(daily.model || "-");
+      document.getElementById("aiDailyReason").textContent = cleanPlain(daily.reason || "-");
+      document.getElementById("aiDailyUseWhen").textContent = daily.useWhen ? `Cocok untuk: ${cleanPlain(daily.useWhen)}` : "";
 
-      document.getElementById("aiComplexModel").textContent = complex.model || "-";
-      document.getElementById("aiComplexReason").textContent = complex.reason || "-";
-      document.getElementById("aiComplexUseWhen").textContent = complex.useWhen ? `Cocok untuk: ${complex.useWhen}` : "";
+      document.getElementById("aiComplexModel").textContent = cleanPlain(complex.model || "-");
+      document.getElementById("aiComplexReason").textContent = cleanPlain(complex.reason || "-");
+      document.getElementById("aiComplexUseWhen").textContent = complex.useWhen ? `Cocok untuk: ${cleanPlain(complex.useWhen)}` : "";
 
-      document.getElementById("aiAvoidModel").textContent = avoid.model || "-";
-      document.getElementById("aiAvoidReason").textContent = avoid.reason || "-";
-      document.getElementById("aiAvoidAlt").textContent = avoid.alternative ? `Alternatif: ${avoid.alternative}` : "";
+      document.getElementById("aiAvoidModel").textContent = cleanPlain(avoid.model || "-");
+      document.getElementById("aiAvoidReason").textContent = cleanPlain(avoid.reason || "-");
+      document.getElementById("aiAvoidAlt").textContent = avoid.alternative ? `Alternatif: ${cleanPlain(avoid.alternative)}` : "";
 
       document.getElementById("aiHabits").innerHTML =
-        (ins.wastefulHabits || []).map(h => `<li>${escapeHtml(h)}</li>`).join("") ||
+        (ins.wastefulHabits || []).map(h => `<li>${escapeHtml(cleanPlain(h))}</li>`).join("") ||
         `<li>Belum ada kebiasaan boros terdeteksi.</li>`;
 
       document.getElementById("aiTips").innerHTML =
         (ins.tipsAndTricks || []).map(t => `
           <div class="tip-item">
-            <div class="tip-title">${escapeHtml(t.title)}</div>
-            <div class="tip-detail">${escapeHtml(t.detail)}</div>
+            <div class="tip-title">${escapeHtml(cleanPlain(t.title))}</div>
+            <div class="tip-detail">${escapeHtml(cleanPlain(t.detail))}</div>
           </div>
         `).join("") || `<div class="card-sub">Belum ada tips tersedia.</div>`;
     }

@@ -41,6 +41,32 @@ def load_env() -> dict[str, str]:
     return env
 
 
+def parse_ts_epoch(ts: str) -> float:
+    if not ts:
+        return 0.0
+    try:
+        if ts.endswith("Z"):
+            ts = ts[:-1] + "+00:00"
+        dt = datetime.fromisoformat(ts)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.timestamp()
+    except Exception:
+        return 0.0
+
+
+def infer_model_tier(model_name: str) -> str:
+    """Classify model capability tier so daily vs complex recommendations are never inverted."""
+    m = (model_name or "").lower()
+    if re.search(r"(?:^|[-_])(flash|mini|haiku|low)(?:$|[-_])", m):
+        return "daily_light"
+    if re.search(r"(?:^|[-_])(xhigh|high|opus|orchestrator)(?:$|[-_])", m):
+        return "complex_high"
+    if re.search(r"(?:^|[-_])medium(?:$|[-_])", m):
+        return "daily_balanced"
+    return "general"
+
+
 def compute_analytics(records: list[dict]) -> dict:
     by_model: dict[str, dict] = defaultdict(lambda: {
         "model": "",
@@ -55,8 +81,11 @@ def compute_analytics(records: list[dict]) -> dict:
         "cmdRuns": 0,
         "contextPctSum": 0.0,
         "maxBillable": 0,
+        "lastUsedTs": 0.0,
+        "lastUsedIso": "",
     })
 
+    newest_ts = 0.0
     for r in records:
         m = r.get("model") or "Model Lama (Takeout)"
         d = by_model[m]
@@ -74,9 +103,20 @@ def compute_analytics(records: list[dict]) -> dict:
         d["contextPctSum"] += float(r.get("contextPct", 0.0))
         if bill > d["maxBillable"]:
             d["maxBillable"] = bill
+        ts_val = parse_ts_epoch(r.get("timestamp", ""))
+        if ts_val > d["lastUsedTs"]:
+            d["lastUsedTs"] = ts_val
+            d["lastUsedIso"] = r.get("timestamp", "")
+        if ts_val > newest_ts:
+            newest_ts = ts_val
+
+    # Detect whether newer-generation models (e.g. gemini-4) exist so retired older ones (e.g. gemini-3.8-flash) are flagged
+    has_gen4 = any("gemini-4" in m.lower() for m in by_model)
 
     model_stats = []
     for m, d in by_model.items():
+        if m in ("unknown", "Model Lama (Takeout)"):
+            continue
         p = max(1, d["prompts"])
         tot_in_cache = d["inputTokens"] + d["cacheReadTokens"]
         cache_hit = round((d["cacheReadTokens"] / tot_in_cache) * 100, 1) if tot_in_cache > 0 else 0.0
@@ -85,8 +125,16 @@ def compute_analytics(records: list[dict]) -> dict:
         tok_per_work = round(d["billableTokens"] / d["workUnitsSum"]) if d["workUnitsSum"] > 0 else avg_bill
         avg_calls = round(d["modelCalls"] / p, 2)
         avg_ctx = round(d["contextPctSum"] / p, 2)
+        days_ago = round(max(0.0, (newest_ts - d["lastUsedTs"]) / 86400.0), 1) if newest_ts > 0 else 0.0
+        is_legacy_gen = has_gen4 and ("gemini-3." in m.lower() or "gemini-2." in m.lower())
+        is_active = (days_ago <= 5.5) and not is_legacy_gen
+        tier = infer_model_tier(m)
+
         model_stats.append({
             "model": m,
+            "tier": tier,
+            "status": "active" if is_active else "legacy_inactive",
+            "daysSinceLastUsed": days_ago,
             "prompts": d["prompts"],
             "totalBillable": d["billableTokens"],
             "avgBillablePerPrompt": avg_bill,
@@ -101,11 +149,17 @@ def compute_analytics(records: list[dict]) -> dict:
         })
 
     model_stats.sort(key=lambda x: x["tokensPerWorkUnit"], reverse=True)
+    active_models = [m for m in model_stats if m["status"] == "active"]
+    if not active_models:
+        active_models = model_stats
 
-    # Top 8 most wasteful prompts based on work-adjusted cost (tokensPerWorkUnit) with significant token spend
+    daily_candidates = [m["model"] for m in active_models if m["tier"] in ("daily_light", "daily_balanced", "general")]
+    complex_candidates = [m["model"] for m in active_models if m["tier"] == "complex_high"]
+
+    # Top 6 most wasteful prompts based on work-adjusted cost (tokensPerWorkUnit) with significant token spend
     known = [r for r in records if (r.get("model") or "") not in ("", "unknown", "Model Lama (Takeout)") and int(r.get("billableTokens", 0)) >= 20000]
     pool = known if known else records
-    top_wasteful = sorted(pool, key=lambda x: int(x.get("tokensPerWorkUnit", x.get("billableTokens", 0))), reverse=True)[:8]
+    top_wasteful = sorted(pool, key=lambda x: int(x.get("tokensPerWorkUnit", x.get("billableTokens", 0))), reverse=True)[:6]
     top_samples = [
         {
             "model": r.get("model"),
@@ -117,7 +171,7 @@ def compute_analytics(records: list[dict]) -> dict:
             "efficiencyReason": r.get("efficiencyReason", ""),
             "modelCalls": r.get("modelCalls"),
             "cacheHitPct": r.get("cacheHitPct", 0),
-            "prompt": (r.get("prompt") or "")[:160],
+            "prompt": (r.get("prompt") or "")[:140],
         }
         for r in top_wasteful
     ]
@@ -130,8 +184,10 @@ def compute_analytics(records: list[dict]) -> dict:
         "knownModelRecords": len(known),
         "highContextTurns": high_ctx_count,
         "heavySpinningLoopTurns": multi_call_count,
-        "scoringNote": "tokensPerWorkUnit = billableTokens / workUnits (menghitung edit/tulis file, eksekusi command, riset, dan output). Semakin kecil tokensPerWorkUnit = semakin efisien/value for money. Tugas besar yang banyak edit/command dianggap produktif, bukan boros.",
-        "modelStats": [m for m in model_stats if m["model"] not in ("unknown", "Model Lama (Takeout)")],
+        "activeDailyCandidates": daily_candidates,
+        "activeComplexCandidates": complex_candidates,
+        "scoringNote": "tokensPerWorkUnit = billableTokens / workUnits. Hanya rekomendasikan model berstatus 'active' (JANGAN rekomendasikan model 'legacy_inactive' seperti gemini-3.8-flash yang sudah tidak aktif). Tugas Harian pilih dari tier daily_balanced/daily_light; Tugas Sulit WAJIB pilih dari tier complex_high (misal neon-high / hydrogen-high).",
+        "modelStats": model_stats,
         "topWastefulPrompts": top_samples,
     }
 
@@ -322,28 +378,30 @@ def run_ai_analysis() -> dict:
 
     # Step 3: Gemini -> Synthesize everything into strict JSON schema
     synthesis_prompt = (
-        "Kamu adalah AI Usage & Model Strategist untuk Google Antigravity yang menilai secara ADIL berdasarkan HASIL KERJA.\n"
-        "ATURAN PENTING:\n"
-        "- Jangan memberikan ringkasan generik/normatif! Langsung berikan strategi konkret & tegas berdasarkan angka nyata user.\n"
-        "- Jangan mencap tugas besar (banyak edit/tulis file/command/output) sebagai boros hanya karena total tokennya besar. Gunakan `tokensPerWorkUnit` & `avgWorkUnitsPerPrompt`.\n"
-        "- Perhatikan jumlah `prompts` (sample): prioritaskan model yang punya sample cukup (>=5 prompt) untuk rekomendasi utama, dan beri catatan jika model yang dihindari punya sample kecil.\n\n"
+        "Kamu adalah AI Usage & Model Strategist untuk Google Antigravity yang menilai secara ADIL berdasarkan HASIL KERJA & TIER MODEL.\n"
+        "ATURAN WAJIB (JANGAN DILANGGAR):\n"
+        "1. HANYA rekomendasikan model berstatus `active` untuk `dailyModel` dan `complexModel`. DILARANG KERAS merekomendasikan model `legacy_inactive` (seperti gemini-3.8-flash-high yang sudah pensiun/tidak tersedia lagi)!\n"
+        "2. `dailyModel` WAJIB dipilih dari `activeDailyCandidates` (tier `daily_balanced` / `daily_light`, misal `gemini-4-neon-medium` atau `gemini-4-hydrogen-medium`) dengan efisiensi `tokensPerWorkUnit` terbaik & sample cukup.\n"
+        "3. `complexModel` WAJIB dipilih dari `activeComplexCandidates` (tier `complex_high`, misal `gemini-4-neon-high` atau `gemini-4-hydrogen-high`) — JANGAN PERNAH pilih model `flash` atau `medium` untuk tugas sulit!\n"
+        "4. `avoidModel` pilih model dengan rasio `tokensPerWorkUnit` paling boros (sebutkan jumlah sample jika masih kecil agar objektif).\n"
+        "5. JANGAN pakai tanda backtick (`) atau markdown bold (**) di dalam teks JSON — tulis teks biasa yang rapi!\n\n"
         "Format JSON WAJIB persis seperti ini (bahasa Indonesia, tajam, langsung to the point):\n"
         "{\n"
-        '  "summary": "Strategi langsung & tajam (3-4 kalimat): sebutkan model utama untuk tugas harian, kapan wajib naik ke model tugas sulit, model apa yang harus dihindari, dan perkiraan dampak penghematan kuota dari pola user saat ini.",\n'
+        '  "summary": "Strategi langsung & tajam (3-4 kalimat, TANPA backtick): sebutkan model aktif terbaik untuk tugas harian, model flagship/high terbaik untuk tugas sulit (seperti neon-high/hydrogen-high), model yang sebaiknya dihindari, dan alasan singkat berbasis angka.",\n'
         '  "dailyModel": {\n'
-        '    "model": "nama model terbaik untuk tugas harian",\n'
+        '    "model": "nama model aktif dari activeDailyCandidates",\n'
         '    "reason": "alasan berbasis angka nyata (tok/unit kerja, cache hit %, jumlah prompt)",\n'
-        '    "useWhen": "contoh tugas harian yang paling cocok (misal: bug fix ringan, tanya kode, edit 1-2 file)"\n'
+        '    "useWhen": "contoh tugas harian yang paling cocok (misal: bug fix ringan, tanya kode, edit 1-3 file)"\n'
         '  },\n'
         '  "complexModel": {\n'
-        '    "model": "nama model terbaik untuk tugas sulit/kompleks",\n'
-        '    "reason": "alasan berbasis hasil kerja nyata (avgWorkUnits, edit/command tinggi, tetap efisien per unit kerja)",\n'
-        '    "useWhen": "contoh tugas sulit yang cocok (misal: arsitektur fitur baru, refactor banyak file, debugging rumit)"\n'
+        '    "model": "nama model aktif dari activeComplexCandidates",\n'
+        '    "reason": "alasan kenapa paling jago & worth it untuk tugas berat (reasoning kuat + tetap efisien per unit kerja)",\n'
+        '    "useWhen": "contoh tugas sulit yang cocok (misal: arsitektur fitur baru, refactor multi-file, debugging rumit)"\n'
         '  },\n'
         '  "avoidModel": {\n'
         '    "model": "nama model yang sebaiknya dihindari",\n'
-        '    "reason": "alasan konkret kenapa boros (tok/unit kerja jauh lebih tinggi, cache rendah, atau biaya tidak sebanding hasil)",\n'
-        '    "alternative": "model pengganti yang jauh lebih worth it beserta alasannya"\n'
+        '    "reason": "alasan konkret kenapa boros (tok/unit kerja jauh lebih tinggi, cache rendah, atau over-spend)",\n'
+        '    "alternative": "model aktif pengganti yang jauh lebih worth it beserta alasannya"\n'
         '  },\n'
         '  "wastefulHabits": ["kebiasaan boros spesifik 1 dari data user", "kebiasaan boros 2", "kebiasaan boros 3"],\n'
         '  "tipsAndTricks": [\n'
@@ -389,15 +447,18 @@ def run_ai_analysis() -> dict:
 
     if not parsed:
         providers_used = ["Local Analytics"]
-        # Deterministic fallback based on work-adjusted stats if all APIs are offline
+        # Deterministic fallback respecting active models & capability tiers
         ms = analytics["modelStats"]
-        eligible = [m for m in ms if m["prompts"] >= 5] or ms
-        by_eff = sorted(eligible, key=lambda x: x["tokensPerWorkUnit"])
-        by_work = sorted(eligible, key=lambda x: x["avgWorkUnitsPerPrompt"], reverse=True)
-        by_worst = sorted(ms, key=lambda x: x["tokensPerWorkUnit"], reverse=True)
+        active = [m for m in ms if m.get("status") == "active"] or ms
+        daily_pool = [m for m in active if m.get("tier") in ("daily_light", "daily_balanced", "general") and m["prompts"] >= 5] or [m for m in active if m.get("tier") in ("daily_light", "daily_balanced")] or active
+        complex_pool = [m for m in active if m.get("tier") == "complex_high" and m["prompts"] >= 5] or [m for m in active if m.get("tier") == "complex_high"] or active
 
-        daily = by_eff[0] if by_eff else {"model": "-", "tokensPerWorkUnit": 0, "cacheHitPct": 0}
-        heavy = by_work[0] if by_work else daily
+        by_daily = sorted(daily_pool, key=lambda x: x["tokensPerWorkUnit"])
+        by_complex = sorted(complex_pool, key=lambda x: x["tokensPerWorkUnit"])
+        by_worst = sorted(active, key=lambda x: x["tokensPerWorkUnit"], reverse=True)
+
+        daily = by_daily[0] if by_daily else {"model": "-", "tokensPerWorkUnit": 0, "cacheHitPct": 0}
+        heavy = by_complex[0] if by_complex else daily
         avoid = by_worst[0] if by_worst else {"model": "-", "tokensPerWorkUnit": 0}
 
         parsed = {
