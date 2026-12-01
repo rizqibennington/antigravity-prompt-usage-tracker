@@ -313,6 +313,61 @@
     code { background: #0b1120; padding: 2px 6px; border-radius: 4px; font-size: 0.82em; }
     .empty { text-align: center; padding: 36px; color: var(--muted); }
 
+    /* Charts */
+    .charts-grid {
+      display: grid;
+      grid-template-columns: 1.65fr 1fr;
+      gap: 16px;
+      margin-bottom: 22px;
+    }
+    .chart-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 18px;
+      position: relative;
+    }
+    .chart-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 12px;
+      gap: 8px;
+    }
+    .chart-svg { width: 100%; height: auto; display: block; overflow: visible; }
+    .bar-rect { transition: opacity 0.15s ease; cursor: pointer; }
+    .bar-rect:hover { opacity: 0.82; }
+    .donut-wrap {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 20px;
+      flex-wrap: wrap;
+      padding: 6px 0;
+    }
+    .legend-list { display: flex; flex-direction: column; gap: 8px; min-width: 145px; }
+    .legend-item { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 0.82rem; }
+    .legend-left { display: flex; align-items: center; gap: 8px; color: var(--text); }
+    .legend-dot { width: 10px; height: 10px; border-radius: 3px; flex-shrink: 0; }
+    .legend-val { color: var(--muted); font-variant-numeric: tabular-nums; }
+    .chart-tooltip {
+      position: fixed;
+      pointer-events: none;
+      background: #0f172a;
+      border: 1px solid var(--accent);
+      color: var(--text);
+      padding: 7px 11px;
+      border-radius: 8px;
+      font-size: 0.78rem;
+      z-index: 60;
+      display: none;
+      box-shadow: 0 8px 20px rgba(0,0,0,0.45);
+      white-space: nowrap;
+    }
+    @media (max-width: 900px) {
+      .charts-grid { grid-template-columns: 1fr; }
+    }
+
     /* Modal for full prompt view */
     .modal-backdrop {
       display: none;
@@ -398,6 +453,23 @@
         </div>
       </div>
 
+      <div class="charts-grid">
+        <div class="card chart-card">
+          <div class="chart-header">
+            <div class="card-label">Tren Token Harian (14 Hari Terakhir)</div>
+            <span class="card-sub" id="dailyChartSub"></span>
+          </div>
+          <div id="dailyTrendChart"></div>
+        </div>
+        <div class="card chart-card">
+          <div class="chart-header">
+            <div class="card-label">Distribusi Efisiensi Prompt</div>
+            <span class="card-sub" id="donutChartSub"></span>
+          </div>
+          <div class="donut-wrap" id="effDonutChart"></div>
+        </div>
+      </div>
+
       <div class="ai-banner">
         <div style="flex:1; min-width:260px;">
           <div class="card-label" style="color:var(--accent);">Ringkasan Analisa AI</div>
@@ -438,6 +510,14 @@
 
     <!-- TAB 2: MODEL LEADERBOARD & TOP BOROS -->
     <section id="tab-models" class="tab-panel">
+      <div class="card chart-card" style="margin-bottom:20px;">
+        <div class="chart-header">
+          <div class="card-label">Visualisasi Rata-rata Token Baru per Prompt (per Model)</div>
+          <span class="card-sub">Semakin pendek bar = semakin hemat</span>
+        </div>
+        <div id="modelBarChart"></div>
+      </div>
+
       <div class="section-title">
         <span>Perbandingan Efisiensi Model (Value for Money Leaderboard)</span>
         <label class="toggle-label">
@@ -574,6 +654,9 @@
       Update analisa AI (Gemini + Groq + OpenRouter): <code>python "%USERPROFILE%\.gemini\config\prompt-usage-tracker\view_history.py" --analyze</code>
     </footer>
   </main>
+
+  <!-- Chart Tooltip -->
+  <div class="chart-tooltip" id="chartTooltip"></div>
 
   <!-- Modal Detail Prompt -->
   <div class="modal-backdrop" id="promptModal">
@@ -750,6 +833,9 @@
       document.getElementById("valCache").textContent = cacheHit.toFixed(1) + "%";
       document.getElementById("subCache").textContent = `${fmtNum(totalCache)} cached tokens`;
 
+      renderDailyTrendChart();
+      renderEffDonutChart();
+
       if (aiData && aiData.insights) {
         const ins = aiData.insights;
         document.getElementById("aiSummary").textContent = ins.summary || "-";
@@ -859,6 +945,7 @@
       });
 
       renderModelLeaderboardRows();
+      renderModelBarChart();
 
       const top5 = [...records]
         .filter(r => (r.billableTokens || 0) > 0)
@@ -1026,12 +1113,14 @@
           modelSortDir = key === "model" ? "asc" : "desc";
         }
         renderModelLeaderboardRows();
+      renderModelBarChart();
       });
     });
 
     document.getElementById("hideSmallSample").addEventListener("change", e => {
       hideSmallSample = e.target.checked;
       renderModelLeaderboardRows();
+      renderModelBarChart();
     });
 
     // History sort & filter controls
@@ -1159,6 +1248,187 @@
         const lb = document.getElementById("aiLoadingBadge");
         if (lb) lb.textContent = "Gagal update AI (pakai cache lokal)";
       }
+    }
+
+    const chartTipEl = document.getElementById("chartTooltip");
+    function bindChartTooltips(container) {
+      container.querySelectorAll("[data-tip]").forEach(el => {
+        el.addEventListener("mouseenter", e => {
+          chartTipEl.innerHTML = el.getAttribute("data-tip");
+          chartTipEl.style.display = "block";
+        });
+        el.addEventListener("mousemove", e => {
+          chartTipEl.style.left = Math.min(window.innerWidth - 220, e.clientX + 14) + "px";
+          chartTipEl.style.top = Math.max(10, e.clientY - 38) + "px";
+        });
+        el.addEventListener("mouseleave", () => {
+          chartTipEl.style.display = "none";
+        });
+      });
+    }
+
+    function renderDailyTrendChart() {
+      const wrap = document.getElementById("dailyTrendChart");
+      const days = [];
+      const dayMap = {};
+      const now = new Date();
+      for (let i = 13; i >= 0; i--) {
+        const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i);
+        const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+        const label = d.toLocaleDateString("id-ID", { day: "2-digit", month: "short" });
+        const item = { key, label, tokens: 0, prompts: 0 };
+        days.push(item);
+        dayMap[key] = item;
+      }
+
+      for (let i = 0; i < records.length; i++) {
+        const r = records[i];
+        if (!r._ts) continue;
+        const d = new Date(r._ts);
+        const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+        if (dayMap[key]) {
+          dayMap[key].tokens += (r.billableTokens || 0);
+          dayMap[key].prompts++;
+        }
+      }
+
+      const maxTok = Math.max(...days.map(d => d.tokens), 1);
+      const total14 = days.reduce((s, d) => s + d.tokens, 0);
+      document.getElementById("dailyChartSub").textContent = `Total 14h: ${fmtNum(total14)} tokens`;
+
+      const W = 620, H = 190, padL = 44, padR = 12, padT = 14, padB = 28;
+      const chartW = W - padL - padR;
+      const chartH = H - padT - padB;
+      const step = chartW / days.length;
+      const barW = Math.max(12, step * 0.58);
+
+      let grid = "";
+      for (let g = 0; g <= 3; g++) {
+        const y = padT + (chartH * g) / 3;
+        const val = Math.round(maxTok * (1 - g / 3));
+        grid += `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="#26354f" stroke-dasharray="3,3" stroke-width="1"/>`;
+        grid += `<text x="${padL - 6}" y="${y + 4}" fill="#94a3b8" font-size="10" text-anchor="end">${fmtNum(val)}</text>`;
+      }
+
+      let bars = "";
+      days.forEach((d, i) => {
+        const h = d.tokens > 0 ? Math.max(4, (d.tokens / maxTok) * chartH) : 2;
+        const x = padL + i * step + (step - barW) / 2;
+        const y = padT + chartH - h;
+        const fill = d.tokens > 0 ? "url(#barGrad)" : "#1e293b";
+        const tip = `<strong>${escapeHtml(d.label)}</strong><br/>Token Baru: ${fmtNum(d.tokens)}<br/>Prompt: ${d.prompts}`;
+        bars += `<rect class="bar-rect" x="${x}" y="${y}" width="${barW}" height="${h}" rx="4" fill="${fill}" data-tip="${escapeHtml(tip)}"/>`;
+        if (i % 2 === 0 || i === days.length - 1) {
+          bars += `<text x="${x + barW / 2}" y="${H - 8}" fill="#94a3b8" font-size="10" text-anchor="middle">${escapeHtml(d.label)}</text>`;
+        }
+      });
+
+      wrap.innerHTML = `
+        <svg class="chart-svg" viewBox="0 0 ${W} ${H}">
+          <defs>
+            <linearGradient id="barGrad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#38bdf8"/>
+              <stop offset="100%" stop-color="#818cf8"/>
+            </linearGradient>
+          </defs>
+          ${grid}
+          ${bars}
+        </svg>
+      `;
+      bindChartTooltips(wrap);
+    }
+
+    function renderEffDonutChart() {
+      const wrap = document.getElementById("effDonutChart");
+      const counts = [
+        { rank: 1, label: "Sangat Hemat", color: "#34d399", count: 0 },
+        { rank: 2, label: "Hemat", color: "#38bdf8", count: 0 },
+        { rank: 3, label: "Agak Boros", color: "#fbbf24", count: 0 },
+        { rank: 4, label: "Boros", color: "#f87171", count: 0 }
+      ];
+      for (let i = 0; i < records.length; i++) {
+        const r = records[i];
+        const bucket = counts[r.effRank - 1];
+        if (bucket) bucket.count++;
+      }
+
+      const total = records.length || 1;
+      document.getElementById("donutChartSub").textContent = `${records.length} prompt`;
+
+      const size = 148, cx = 74, cy = 74, radius = 54, strokeW = 18;
+      const circ = 2 * Math.PI * radius;
+      let offset = 0;
+      let segs = "";
+
+      counts.forEach(c => {
+        if (c.count <= 0) return;
+        const pct = c.count / total;
+        const len = pct * circ;
+        const tip = `<strong>${c.label}</strong><br/>${c.count} prompt (${(pct * 100).toFixed(1)}%)`;
+        segs += `<circle class="bar-rect" cx="${cx}" cy="${cy}" r="${radius}" fill="none" stroke="${c.color}" stroke-width="${strokeW}" stroke-dasharray="${len} ${circ - len}" stroke-dashoffset="${-offset}" transform="rotate(-90 ${cx} ${cy})" data-tip="${escapeHtml(tip)}"/>`;
+        offset += len;
+      });
+
+      const hematPct = (((counts[0].count + counts[1].count) / total) * 100).toFixed(0);
+      const svg = `
+        <svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">
+          <circle cx="${cx}" cy="${cy}" r="${radius}" fill="none" stroke="#0b1120" stroke-width="${strokeW}"/>
+          ${segs}
+          <text x="${cx}" y="${cy - 2}" fill="#f1f5f9" font-size="20" font-weight="700" text-anchor="middle">${hematPct}%</text>
+          <text x="${cx}" y="${cy + 15}" fill="#94a3b8" font-size="10" text-anchor="middle">Hemat</text>
+        </svg>
+      `;
+
+      const legend = `
+        <div class="legend-list">
+          ${counts.map(c => {
+            const pct = ((c.count / total) * 100).toFixed(1);
+            return `
+              <div class="legend-item">
+                <span class="legend-left"><span class="legend-dot" style="background:${c.color}"></span>${c.label}</span>
+                <span class="legend-val">${c.count} (${pct}%)</span>
+              </div>
+            `;
+          }).join("")}
+        </div>
+      `;
+
+      wrap.innerHTML = svg + legend;
+      bindChartTooltips(wrap);
+    }
+
+    function renderModelBarChart() {
+      const wrap = document.getElementById("modelBarChart");
+      const list = [...modelListCache].sort((a, b) => b.avgBill - a.avgBill);
+      if (!list.length) {
+        wrap.innerHTML = `<div class="empty">Belum ada data model untuk divisualisasikan.</div>`;
+        return;
+      }
+      const maxAvg = Math.max(...list.map(x => x.avgBill), 1);
+      const rowH = 32, padL = 210, padR = 70, padT = 8;
+      const W = 820, H = padT * 2 + list.length * rowH;
+      const barArea = W - padL - padR;
+
+      let rows = "";
+      list.forEach((d, i) => {
+        const y = padT + i * rowH;
+        const w = Math.max(6, (d.avgBill / maxAvg) * barArea);
+        let col = "#38bdf8";
+        if (d.avgBill >= maxAvg * 0.7) col = "#f87171";
+        else if (d.avgBill >= maxAvg * 0.45) col = "#fbbf24";
+        else if (d.avgBill <= maxAvg * 0.2) col = "#34d399";
+        const tip = `<strong>${escapeHtml(d.model)}</strong><br/>Rata-rata: ${fmtNum(Math.round(d.avgBill))} token/prompt<br/>Prompt: ${d.prompts} · Loop: ${d.avgCalls.toFixed(1)}x · Cache: ${d.cacheHit.toFixed(1)}%`;
+
+        rows += `
+          <text x="${padL - 10}" y="${y + 18}" fill="#cbd5e1" font-size="11.5" font-family="monospace" text-anchor="end">${escapeHtml(d.model)}</text>
+          <rect x="${padL}" y="${y + 6}" width="${barArea}" height="16" rx="4" fill="#0b1120"/>
+          <rect class="bar-rect" x="${padL}" y="${y + 6}" width="${w}" height="16" rx="4" fill="${col}" data-tip="${escapeHtml(tip)}"/>
+          <text x="${padL + w + 8}" y="${y + 18}" fill="#f1f5f9" font-size="11" font-weight="600">${fmtNum(Math.round(d.avgBill))}</text>
+        `;
+      });
+
+      wrap.innerHTML = `<svg class="chart-svg" viewBox="0 0 ${W} ${H}">${rows}</svg>`;
+      bindChartTooltips(wrap);
     }
 
     // Initial lightweight render
