@@ -160,28 +160,56 @@
     }
     .provider-tags { display: flex; gap: 6px; flex-wrap: wrap; }
 
-    /* Tips & Habits */
+    /* Tips & Habits (Symmetric 3-column grids) */
+    .cards-row-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 12px;
+    }
     .tip-item {
       background: var(--surface-2);
       border: 1px solid var(--border);
+      border-top: 2px solid var(--accent);
       border-radius: 10px;
-      padding: 12px 14px;
-      margin-bottom: 10px;
+      padding: 14px 15px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
     }
-    .tip-item:last-child { margin-bottom: 0; }
-    .tip-title { font-weight: 600; color: var(--accent); margin-bottom: 3px; font-size: 0.9rem; }
-    .tip-detail { color: var(--muted); font-size: 0.84rem; }
+    .tip-head { display: flex; align-items: center; gap: 8px; }
+    .tip-num {
+      font-size: 0.7rem;
+      font-weight: 700;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: rgba(56, 189, 248, 0.16);
+      color: var(--accent);
+      flex-shrink: 0;
+    }
+    .tip-title { font-weight: 600; color: var(--text); font-size: 0.9rem; }
+    .tip-detail { color: var(--muted); font-size: 0.83rem; line-height: 1.5; }
 
-    .habit-list { list-style: none; }
-    .habit-list li {
-      padding: 10px 12px;
-      background: rgba(248, 113, 113, 0.08);
-      border-left: 3px solid var(--red);
-      border-radius: 6px;
-      margin-bottom: 8px;
+    .habit-card {
+      background: rgba(248, 113, 113, 0.06);
+      border: 1px solid rgba(248, 113, 113, 0.25);
+      border-top: 2px solid var(--red);
+      border-radius: 10px;
+      padding: 14px 15px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
       font-size: 0.85rem;
+      color: var(--text);
     }
-    .habit-list li:last-child { margin-bottom: 0; }
+    .habit-num {
+      align-self: flex-start;
+      font-size: 0.7rem;
+      font-weight: 700;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: rgba(248, 113, 113, 0.18);
+      color: var(--red);
+    }
 
     /* Controls & Tables */
     .controls {
@@ -578,15 +606,14 @@
         </div>
       </div>
 
-      <div class="grid-2">
-        <div class="card">
-          <div class="section-title">Kebiasaan Boros yang Terdeteksi</div>
-          <ul class="habit-list" id="aiHabits"></ul>
-        </div>
-        <div class="card">
-          <div class="section-title">Tips &amp; Trik Prompt Hemat Kuota</div>
-          <div id="aiTips"></div>
-        </div>
+      <div class="card" style="margin-bottom:16px;">
+        <div class="section-title">Kebiasaan Boros yang Terdeteksi</div>
+        <div class="cards-row-grid" id="aiHabits"></div>
+      </div>
+
+      <div class="card">
+        <div class="section-title">Tips &amp; Trik Prompt Hemat Kuota</div>
+        <div class="cards-row-grid" id="aiTips"></div>
       </div>
     </section>
 
@@ -1427,13 +1454,21 @@
       document.getElementById("aiAvoidAlt").textContent = avoid.alternative ? `Alternatif: ${cleanPlain(avoid.alternative)}` : "";
 
       document.getElementById("aiHabits").innerHTML =
-        (ins.wastefulHabits || []).map(h => `<li>${escapeHtml(cleanPlain(h))}</li>`).join("") ||
-        `<li>Belum ada kebiasaan boros terdeteksi.</li>`;
+        (ins.wastefulHabits || []).map((h, i) => `
+          <div class="habit-card">
+            <span class="habit-num">Temuan ${String(i + 1).padStart(2, "0")}</span>
+            <div>${escapeHtml(cleanPlain(h))}</div>
+          </div>
+        `).join("") ||
+        `<div class="card-sub">Belum ada kebiasaan boros terdeteksi.</div>`;
 
       document.getElementById("aiTips").innerHTML =
-        (ins.tipsAndTricks || []).map(t => `
+        (ins.tipsAndTricks || []).map((t, i) => `
           <div class="tip-item">
-            <div class="tip-title">${escapeHtml(cleanPlain(t.title))}</div>
+            <div class="tip-head">
+              <span class="tip-num">Tip ${i + 1}</span>
+              <div class="tip-title">${escapeHtml(cleanPlain(t.title))}</div>
+            </div>
             <div class="tip-detail">${escapeHtml(cleanPlain(t.detail))}</div>
           </div>
         `).join("") || `<div class="card-sub">Belum ada tips tersedia.</div>`;
