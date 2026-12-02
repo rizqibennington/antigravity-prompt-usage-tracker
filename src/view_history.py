@@ -132,12 +132,12 @@ def print_summary(limit: int = 15) -> None:
 
     now = datetime.now().astimezone()
     cutoff_5h = now - timedelta(hours=5)
-    start_today = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    cutoff_7d = now - timedelta(days=7)
 
     billable_5h = 0
     prompts_5h = 0
-    billable_today = 0
-    prompts_today = 0
+    billable_7d = 0
+    prompts_7d = 0
     by_surface = {"App": 0, "IDE": 0, "CLI": 0, "Unknown": 0}
 
     for r in records:
@@ -149,18 +149,18 @@ def print_summary(limit: int = 15) -> None:
             if dt >= cutoff_5h:
                 billable_5h += b
                 prompts_5h += 1
-            if dt >= start_today:
-                billable_today += b
-                prompts_today += 1
+            if dt >= cutoff_7d:
+                billable_7d += b
+                prompts_7d += 1
 
     budget_5h = int(settings.get("five_hour_token_budget", 5_000_000))
-    budget_day = int(settings.get("daily_token_budget", 20_000_000))
+    budget_week = int(settings.get("weekly_token_budget", 50_000_000))
     pct_5h = (billable_5h / budget_5h * 100) if budget_5h else 0
-    pct_day = (billable_today / budget_day * 100) if budget_day else 0
+    pct_week = (billable_7d / budget_week * 100) if budget_week else 0
 
     print("\n=== ANTIGRAVITY PROMPT USAGE SUMMARY ===")
-    print(f"5-Hour Window : {fmt_num(billable_5h)} / {fmt_num(budget_5h)} tokens ({pct_5h:.2f}%) | {prompts_5h} prompts")
-    print(f"Today         : {fmt_num(billable_today)} / {fmt_num(budget_day)} tokens ({pct_day:.2f}%) | {prompts_today} prompts")
+    print(f"5 Jam Terakhir  : {fmt_num(billable_5h)} / {fmt_num(budget_5h)} tokens ({pct_5h:.2f}%) | {prompts_5h} prompt")
+    print(f"Mingguan (7 Hr) : {fmt_num(billable_7d)} / {fmt_num(budget_week)} tokens ({pct_week:.2f}%) | {prompts_7d} prompt")
     print(f"Total Logged  : {len(records)} prompts (App: {by_surface['App']}, IDE: {by_surface['IDE']}, CLI: {by_surface['CLI']})")
     print("-" * 96)
     print(f"{'Time':<16} {'Surf':<5} {'Ctx%':>6} {'Billable':>9} {'Cache':>8} {'Model':<22} Prompt")

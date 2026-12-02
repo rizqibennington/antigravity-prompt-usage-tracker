@@ -21,7 +21,7 @@ HISTORY_JS = BASE_DIR / "history_data.js"
 
 DEFAULT_SETTINGS = {
     "five_hour_token_budget": 5_000_000,
-    "daily_token_budget": 20_000_000,
+    "weekly_token_budget": 50_000_000,
     "enable_in_chat_warnings": True,
     "context_warn_pct": 60,
     "budget_5h_warn_pct": 80,

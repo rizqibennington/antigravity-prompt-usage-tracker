@@ -527,16 +527,18 @@
     <section id="tab-overview" class="tab-panel active">
       <div class="grid-4">
         <div class="card">
-          <div class="card-label">Rolling 5-Hour Usage (Estimasi)</div>
+          <div class="card-label">Pemakaian 5 Jam Terakhir (Estimasi)</div>
           <div class="card-value" id="val5h">0%</div>
-          <div class="card-sub" id="sub5h">0 / 5.00M tokens</div>
+          <div class="card-sub" id="sub5h">0 / 5.00M token</div>
           <div class="progress-track"><div class="progress-fill" id="bar5h" style="width:0%"></div></div>
+          <div class="card-sub" id="reset5h" style="margin-top:7px; font-size:0.76rem;"></div>
         </div>
         <div class="card">
-          <div class="card-label">Pemakaian Hari Ini</div>
-          <div class="card-value" id="valToday">0%</div>
-          <div class="card-sub" id="subToday">0 / 20.00M tokens</div>
-          <div class="progress-track"><div class="progress-fill" id="barToday" style="width:0%"></div></div>
+          <div class="card-label">Pemakaian Mingguan (7 Hari)</div>
+          <div class="card-value" id="valWeek">0%</div>
+          <div class="card-sub" id="subWeek">0 / 50.00M token</div>
+          <div class="progress-track"><div class="progress-fill" id="barWeek" style="width:0%"></div></div>
+          <div class="card-sub" id="resetWeek" style="margin-top:7px; font-size:0.76rem;"></div>
         </div>
         <div class="card">
           <div class="card-label">Total Prompt Tercatat</div>
@@ -819,12 +821,12 @@
       <div class="api-status-row" id="apiStatusRow"></div>
       <div class="form-grid">
         <div class="form-group">
-          <label for="cfgBudget5h">Target Budget 5-Jam (token)</label>
+          <label for="cfgBudget5h">Target Kuota 5 Jam (token)</label>
           <input type="number" id="cfgBudget5h" min="100000" step="100000" />
         </div>
         <div class="form-group">
-          <label for="cfgBudgetDay">Target Budget Harian (token)</label>
-          <input type="number" id="cfgBudgetDay" min="100000" step="500000" />
+          <label for="cfgBudgetWeek">Target Kuota Mingguan / 7 Hari (token)</label>
+          <input type="number" id="cfgBudgetWeek" min="100000" step="1000000" />
         </div>
         <div class="form-group">
           <label for="cfgCtxWarn">Peringatan Context Window (%)</label>
@@ -852,7 +854,7 @@
     let aiData = window.ANTIGRAVITY_AI_INSIGHTS || null;
     const settings = rawData.settings || {};
     const budget5h = settings.five_hour_token_budget || 5000000;
-    const budgetDay = settings.daily_token_budget || 20000000;
+    const budgetWeek = settings.weekly_token_budget || 50000000;
 
     function classifyPrompt(r) {
       // Use backend work-aware efficiency score if available (accounts for file edits, commands, reads, output & cache)
@@ -1048,10 +1050,10 @@
 
       const now = Date.now();
       const cutoff5h = now - 5 * 3600 * 1000;
-      const startToday = new Date(); startToday.setHours(0, 0, 0, 0);
-      const startTodayMs = startToday.getTime();
+      const cutoff7d = now - 7 * 86400 * 1000;
 
-      let bill5h = 0, cnt5h = 0, billDay = 0, cntDay = 0;
+      let bill5h = 0, cnt5h = 0, billWeek = 0, cntWeek = 0;
+      let oldest5hTs = Infinity, oldest7dTs = Infinity;
       let totalIn = 0, totalCache = 0;
       const surf = { App: 0, IDE: 0, CLI: 0 };
 
@@ -1063,24 +1065,48 @@
         totalCache += (r.cacheReadTokens || 0);
         if (surf[r.surface] !== undefined) surf[r.surface]++;
         if (!isNaN(t)) {
-          if (t >= cutoff5h) { bill5h += b; cnt5h++; }
-          if (t >= startTodayMs) { billDay += b; cntDay++; }
+          if (t >= cutoff5h) {
+            bill5h += b; cnt5h++;
+            if (t < oldest5hTs) oldest5hTs = t;
+          }
+          if (t >= cutoff7d) {
+            billWeek += b; cntWeek++;
+            if (t < oldest7dTs) oldest7dTs = t;
+          }
         }
       }
 
+      function fmtResetCountdown(resetMs, includeDate) {
+        const diffMs = Math.max(0, resetMs - now);
+        const mins = Math.floor(diffMs / 60000);
+        const days = Math.floor(mins / 1440);
+        const hrs = Math.floor((mins % 1440) / 60);
+        const remMins = mins % 60;
+        const rel = days > 0 ? `${days}h ${hrs}j` : (hrs > 0 ? `${hrs}j ${remMins}m` : `${remMins}m`);
+        const d = new Date(resetMs);
+        const clock = includeDate
+          ? d.toLocaleString("id-ID", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })
+          : d.toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" });
+        return `Reset estimasi: ${clock} (${rel} lagi)`;
+      }
+
       const pct5h = Math.min(100, (bill5h / budget5h) * 100);
-      const pctDay = Math.min(100, (billDay / budgetDay) * 100);
+      const pctWeek = Math.min(100, (billWeek / budgetWeek) * 100);
       const cacheHit = (totalIn + totalCache) > 0 ? (totalCache / (totalIn + totalCache)) * 100 : 0;
 
       document.getElementById("val5h").textContent = ((bill5h / budget5h) * 100).toFixed(2) + "%";
-      document.getElementById("sub5h").textContent = `${fmtNum(bill5h)} / ${fmtNum(budget5h)} tokens · ${cnt5h} prompt`;
+      document.getElementById("sub5h").textContent = `${fmtNum(bill5h)} / ${fmtNum(budget5h)} token · ${cnt5h} prompt`;
       document.getElementById("bar5h").style.width = pct5h + "%";
       document.getElementById("bar5h").style.background = colorForPct(pct5h);
+      document.getElementById("reset5h").textContent =
+        oldest5hTs < Infinity ? fmtResetCountdown(oldest5hTs + 5 * 3600 * 1000, false) : "Belum ada pemakaian 5 jam terakhir";
 
-      document.getElementById("valToday").textContent = ((billDay / budgetDay) * 100).toFixed(2) + "%";
-      document.getElementById("subToday").textContent = `${fmtNum(billDay)} / ${fmtNum(budgetDay)} tokens · ${cntDay} prompt`;
-      document.getElementById("barToday").style.width = pctDay + "%";
-      document.getElementById("barToday").style.background = colorForPct(pctDay);
+      document.getElementById("valWeek").textContent = ((billWeek / budgetWeek) * 100).toFixed(2) + "%";
+      document.getElementById("subWeek").textContent = `${fmtNum(billWeek)} / ${fmtNum(budgetWeek)} token · ${cntWeek} prompt`;
+      document.getElementById("barWeek").style.width = pctWeek + "%";
+      document.getElementById("barWeek").style.background = colorForPct(pctWeek);
+      document.getElementById("resetWeek").textContent =
+        oldest7dTs < Infinity ? fmtResetCountdown(oldest7dTs + 7 * 86400 * 1000, true) : "Belum ada pemakaian 7 hari terakhir";
 
       document.getElementById("valPrompts").textContent = records.length;
       document.getElementById("subSurfaces").textContent = `App: ${surf.App} · IDE: ${surf.IDE} · CLI: ${surf.CLI}`;
@@ -1918,7 +1944,7 @@
         if (json && json.ok) {
           const s = json.settings || {};
           document.getElementById("cfgBudget5h").value = s.five_hour_token_budget || 5000000;
-          document.getElementById("cfgBudgetDay").value = s.daily_token_budget || 20000000;
+          document.getElementById("cfgBudgetWeek").value = s.weekly_token_budget || 50000000;
           document.getElementById("cfgCtxWarn").value = s.context_warn_pct ?? 60;
           document.getElementById("cfgB5hWarn").value = s.budget_5h_warn_pct ?? 80;
           document.getElementById("cfgEnableWarn").checked = s.enable_in_chat_warnings !== false;
@@ -1943,7 +1969,7 @@
       try {
         const body = {
           five_hour_token_budget: Number(document.getElementById("cfgBudget5h").value),
-          daily_token_budget: Number(document.getElementById("cfgBudgetDay").value),
+          weekly_token_budget: Number(document.getElementById("cfgBudgetWeek").value),
           context_warn_pct: Number(document.getElementById("cfgCtxWarn").value),
           budget_5h_warn_pct: Number(document.getElementById("cfgB5hWarn").value),
           enable_in_chat_warnings: document.getElementById("cfgEnableWarn").checked

@@ -141,13 +141,13 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 body = json.loads(self.rfile.read(length).decode("utf-8"))
                 cur = load_settings()
                 b5h = int(body.get("five_hour_token_budget", cur.get("five_hour_token_budget", 5_000_000)))
-                bday = int(body.get("daily_token_budget", cur.get("daily_token_budget", 20_000_000)))
+                bweek = int(body.get("weekly_token_budget", cur.get("weekly_token_budget", 50_000_000)))
                 ctx_warn = int(body.get("context_warn_pct", cur.get("context_warn_pct", 60)))
                 b5h_warn = int(body.get("budget_5h_warn_pct", cur.get("budget_5h_warn_pct", 80)))
                 enable_warn = bool(body.get("enable_in_chat_warnings", cur.get("enable_in_chat_warnings", True)))
 
                 cur["five_hour_token_budget"] = max(100_000, min(500_000_000, b5h))
-                cur["daily_token_budget"] = max(100_000, min(2_000_000_000, bday))
+                cur["weekly_token_budget"] = max(100_000, min(5_000_000_000, bweek))
                 cur["context_warn_pct"] = max(20, min(95, ctx_warn))
                 cur["budget_5h_warn_pct"] = max(20, min(99, b5h_warn))
                 cur["enable_in_chat_warnings"] = enable_warn
