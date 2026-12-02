@@ -621,29 +621,38 @@
     <section id="tab-models" class="tab-panel">
       <div class="card chart-card" style="margin-bottom:20px;">
         <div class="chart-header">
-          <div class="card-label">Visualisasi Biaya per Unit Kerja Nyata (Token / Unit Kerja)</div>
-          <span class="card-sub">Adil untuk tugas besar — semakin pendek bar = semakin tinggi value for money</span>
+          <div class="card-label">Visualisasi Median Biaya per Unit Kerja (Tahan Outlier Cache Miss)</div>
+          <span class="card-sub">Skala mengikuti model valid (&ge;5 prompt) — semakin pendek bar = semakin hemat</span>
         </div>
         <div id="modelBarChart"></div>
       </div>
 
-      <div class="section-title">
-        <span>Perbandingan Efisiensi Model (Work-Adjusted Value for Money)</span>
-        <label class="toggle-label">
-          <input type="checkbox" id="hideSmallSample" /> Sembunyikan sample &lt; 5 prompt
-        </label>
+      <div class="section-title" style="flex-wrap:wrap; margin-bottom:6px;">
+        <span>Perbandingan Efisiensi Model (Work-Adjusted &amp; Median)</span>
+        <div style="display:flex; gap:14px; flex-wrap:wrap; align-items:center;">
+          <label class="toggle-label">
+            <input type="checkbox" id="hideLegacyModels" checked /> Sembunyikan model Legacy
+          </label>
+          <label class="toggle-label">
+            <input type="checkbox" id="hideSmallSample" /> Sembunyikan sample &lt; 5 prompt
+          </label>
+        </div>
+      </div>
+      <div class="card-sub" style="margin-bottom:12px;">
+        Catatan: Perbandingan paling akurat adalah antar model di <strong>Tier yang sama</strong> (<code>Medium</code> vs <code>Medium</code>, <code>High</code> vs <code>High</code>), karena 1 token model <code>High/Claude</code> memiliki bobot kuota server lebih tinggi daripada <code>Medium</code>.
       </div>
       <div class="table-wrap" style="margin-bottom:24px;">
         <table>
           <thead>
             <tr>
               <th class="sortable" data-msort="model">Model <span class="sort-arrow">⇅</span></th>
+              <th class="sortable" data-msort="tierLabel">Tier <span class="sort-arrow">⇅</span></th>
               <th class="sortable" data-msort="prompts">Prompt <span class="sort-arrow">⇅</span></th>
-              <th class="sortable active" data-msort="tokPerWork">Token / Unit Kerja <span class="sort-arrow">▲</span></th>
+              <th class="sortable active" data-msort="medianTpw">Median Tok / Unit <span class="sort-arrow">▲</span></th>
               <th class="sortable" data-msort="avgWork">Hasil Kerja / Prompt <span class="sort-arrow">⇅</span></th>
               <th class="sortable" data-msort="avgBill">Rata-rata Token <span class="sort-arrow">⇅</span></th>
               <th class="sortable" data-msort="cacheHit">Cache Hit % <span class="sort-arrow">⇅</span></th>
-              <th>Status Efisiensi</th>
+              <th>Status Relatif</th>
             </tr>
           </thead>
           <tbody id="modelLeaderboard"></tbody>
@@ -905,8 +914,33 @@
     let renderedTabs = { overview: false, models: false, history: false };
 
     let modelListCache = [];
-    let modelSorts = []; // Multi-column 3-state sort: [{key, dir}]; empty = default (tokPerWork asc)
+    let modelSorts = []; // Multi-column 3-state sort: [{key, dir}]; empty = default (medianTpw asc)
     let hideSmallSample = false;
+    let hideLegacyModels = true;
+
+    function inferModelTierUI(modelName, isLegacy) {
+      if (isLegacy) return { label: "Legacy", cls: "badge-Unknown" };
+      const m = String(modelName || "").toLowerCase();
+      if (/(?:^|[-_])(xhigh|high|opus|orchestrator)(?:$|[-_])/.test(m)) return { label: "High", cls: "badge-wajar" };
+      if (/(?:^|[-_])medium(?:$|[-_])/.test(m)) return { label: "Medium", cls: "badge-value" };
+      if (/(?:^|[-_])(flash|mini|haiku|low)(?:$|[-_])/.test(m)) return { label: "Light", cls: "badge-hemat" };
+      return { label: "Umum", cls: "badge-Unknown" };
+    }
+
+    function calcMedian(arr) {
+      if (!arr || !arr.length) return 0;
+      const s = [...arr].sort((a, b) => a - b);
+      const mid = Math.floor(s.length / 2);
+      return s.length % 2 === 1 ? s[mid] : Math.round((s[mid - 1] + s[mid]) / 2);
+    }
+
+    function getFilteredModels() {
+      return modelListCache.filter(d => {
+        if (hideLegacyModels && d.isLegacy) return false;
+        if (hideSmallSample && d.prompts < 5) return false;
+        return true;
+      });
+    }
 
     function toggleMultiSort(sortList, key, defaultDir) {
       const idx = sortList.findIndex(s => s.key === key);
@@ -1064,46 +1098,63 @@
 
     function renderModelLeaderboardRows() {
       const tbody = document.getElementById("modelLeaderboard");
-      const filtered = hideSmallSample ? modelListCache.filter(d => d.prompts >= 5) : [...modelListCache];
+      const filtered = getFilteredModels();
       if (!filtered.length) {
-        tbody.innerHTML = `<tr><td colspan="7" class="empty">Belum ada data model yang cocok.</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="8" class="empty">Belum ada data model yang cocok.</td></tr>`;
         return;
       }
 
-      const effectiveModelSorts = modelSorts.length ? modelSorts : [{ key: "tokPerWork", dir: "asc" }];
+      const effectiveModelSorts = modelSorts.length ? modelSorts : [{ key: "medianTpw", dir: "asc" }];
       filtered.sort((a, b) => {
         for (let i = 0; i < effectiveModelSorts.length; i++) {
           const { key, dir } = effectiveModelSorts[i];
           const mul = dir === "asc" ? 1 : -1;
-          const cmp = key === "model"
-            ? a.model.localeCompare(b.model)
+          const cmp = (key === "model" || key === "tierLabel")
+            ? String(a[key] || "").localeCompare(String(b[key] || ""))
             : ((a[key] || 0) - (b[key] || 0));
           if (cmp !== 0) return mul * cmp;
         }
         return 0;
       });
 
-      updateSortHeaders("th[data-msort]", "msort", modelSorts, "tokPerWork", "asc");
+      updateSortHeaders("th[data-msort]", "msort", modelSorts, "medianTpw", "asc");
 
-      const maxTpw = Math.max(...modelListCache.map(x => x.tokPerWork), 1);
-      const minTpwEligible = Math.min(...modelListCache.filter(x => x.prompts >= 5).map(x => x.tokPerWork), Infinity);
+      // Scale bars & relative badges using eligible models (>=5 prompts) so 2-prompt outliers don't distort the scale
+      const eligible = filtered.filter(x => x.prompts >= 5);
+      const scalePool = eligible.length ? eligible : filtered;
+      const maxScale = Math.max(...scalePool.map(x => x.medianTpw), 1);
+      const bestEligible = eligible.length ? Math.min(...eligible.map(x => x.medianTpw)) : Infinity;
+
       tbody.innerHTML = filtered.map(d => {
         let badge = `<span class="badge badge-wajar">Seimbang</span>`;
-        if (d.prompts < 5) badge = `<span class="badge badge-Unknown">Sample Sedikit (${d.prompts})</span>`;
-        else if (d.tokPerWork === minTpwEligible) badge = `<span class="badge badge-hemat">Best Value</span>`;
-        else if (d.tokPerWork <= 18000) badge = `<span class="badge badge-value">Efisien</span>`;
-        else if (d.tokPerWork >= maxTpw * 0.7 || d.tokPerWork > 40000) badge = `<span class="badge badge-boros">Kurang Efisien</span>`;
-        else badge = `<span class="badge badge-sedang">Moderat</span>`;
+        if (d.prompts < 5) {
+          badge = `<span class="badge badge-Unknown">Sample Sedikit (${d.prompts})</span>`;
+        } else if (d.medianTpw <= bestEligible * 1.05) {
+          badge = `<span class="badge badge-hemat">Terhemat</span>`;
+        } else if (d.medianTpw <= bestEligible * 1.45) {
+          badge = `<span class="badge badge-value">Efisien</span>`;
+        } else if (d.medianTpw <= bestEligible * 2.2) {
+          badge = `<span class="badge badge-wajar">Seimbang</span>`;
+        } else {
+          badge = `<span class="badge badge-sedang">Lebih Boros</span>`;
+        }
 
-        const barW = Math.min(100, (d.tokPerWork / maxTpw) * 100);
+        const ratio = d.medianTpw / maxScale;
+        const barW = Math.min(100, Math.max(6, ratio * 100));
+        const barCol = d.prompts < 5
+          ? (ratio > 1.2 ? "var(--red)" : "var(--muted)")
+          : (d.medianTpw <= bestEligible * 1.05 ? "var(--green)" : (d.medianTpw > bestEligible * 2.2 ? "var(--amber)" : "var(--accent)"));
+        const tip = `Median: ${fmtNum(d.medianTpw)} tok/unit · Rata-rata total: ${fmtNum(Math.round(d.tokPerWork))} tok/unit`;
+
         return `
           <tr>
             <td><code>${escapeHtml(d.model)}</code></td>
+            <td><span class="badge ${d.tierCls}">${escapeHtml(d.tierLabel)}</span></td>
             <td>${d.prompts}</td>
-            <td>
+            <td title="${escapeHtml(tip)}">
               <div class="ctx-bar">
-                <div class="ctx-mini"><div class="ctx-mini-fill" style="width:${barW}%;background:${d.tokPerWork >= maxTpw * 0.7 ? 'var(--red)' : 'var(--accent)'}"></div></div>
-                <strong>${fmtNum(Math.round(d.tokPerWork))}</strong>
+                <div class="ctx-mini"><div class="ctx-mini-fill" style="width:${barW}%;background:${barCol}"></div></div>
+                <strong>${fmtNum(d.medianTpw)}</strong>
               </div>
             </td>
             <td>${d.avgWork.toFixed(1)} unit <span style="color:var(--muted)">(${d.avgCalls.toFixed(1)}x)</span></td>
@@ -1120,17 +1171,23 @@
       renderedTabs.models = true;
 
       const map = {};
+      let newestTs = 0;
+      let hasGen4 = false;
       for (let i = 0; i < records.length; i++) {
         const r = records[i];
+        if (r._ts > newestTs) newestTs = r._ts;
         const m = r.model || "Model Lama (Takeout)";
         if (m === "unknown" || m === "Model Lama (Takeout)") continue;
-        if (!map[m]) map[m] = { model: m, prompts: 0, billable: 0, input: 0, cache: 0, calls: 0, workSum: 0 };
+        if (m.toLowerCase().includes("gemini-4")) hasGen4 = true;
+        if (!map[m]) map[m] = { model: m, prompts: 0, billable: 0, input: 0, cache: 0, calls: 0, workSum: 0, tpwList: [], lastTs: 0 };
         map[m].prompts++;
         map[m].billable += (r.billableTokens || 0);
         map[m].input += (r.inputTokens || 0);
         map[m].cache += (r.cacheReadTokens || 0);
         map[m].calls += (r.modelCalls || 0);
         map[m].workSum += (r.workUnits || 1);
+        map[m].tpwList.push(Number(r.tokensPerWorkUnit || r.billableTokens || 0));
+        if (r._ts > map[m].lastTs) map[m].lastTs = r._ts;
       }
 
       modelListCache = Object.values(map).map(d => {
@@ -1138,8 +1195,13 @@
         const avgCalls = d.calls / d.prompts;
         const avgWork = d.workSum / d.prompts;
         const tokPerWork = d.workSum > 0 ? (d.billable / d.workSum) : avgBill;
+        const medianTpw = calcMedian(d.tpwList);
         const cacheHit = (d.input + d.cache) > 0 ? (d.cache / (d.input + d.cache)) * 100 : 0;
-        return { ...d, avgBill, avgCalls, avgWork, tokPerWork, cacheHit };
+        const daysAgo = newestTs > 0 ? (newestTs - d.lastTs) / 86400000 : 0;
+        const isLegacyGen = hasGen4 && (d.model.toLowerCase().includes("gemini-3.") || d.model.toLowerCase().includes("gemini-2."));
+        const isLegacy = isLegacyGen || daysAgo > 14;
+        const tier = inferModelTierUI(d.model, isLegacy);
+        return { ...d, avgBill, avgCalls, avgWork, tokPerWork, medianTpw, cacheHit, isLegacy, tierLabel: tier.label, tierCls: tier.cls };
       });
 
       renderModelLeaderboardRows();
@@ -1339,10 +1401,16 @@
     document.querySelectorAll("th[data-msort]").forEach(th => {
       th.addEventListener("click", () => {
         const key = th.dataset.msort;
-        const defaultDir = (key === "model" || key === "tokPerWork") ? "asc" : "desc";
+        const defaultDir = (key === "model" || key === "tierLabel" || key === "medianTpw") ? "asc" : "desc";
         toggleMultiSort(modelSorts, key, defaultDir);
         renderModelLeaderboardRows();
       });
+    });
+
+    document.getElementById("hideLegacyModels").addEventListener("change", e => {
+      hideLegacyModels = e.target.checked;
+      renderModelLeaderboardRows();
+      renderModelBarChart();
     });
 
     document.getElementById("hideSmallSample").addEventListener("change", e => {
@@ -1772,32 +1840,37 @@
 
     function renderModelBarChart() {
       const wrap = document.getElementById("modelBarChart");
-      const base = hideSmallSample ? modelListCache.filter(d => d.prompts >= 5) : [...modelListCache];
-      const list = base.sort((a, b) => b.tokPerWork - a.tokPerWork);
+      const base = getFilteredModels();
+      const list = base.sort((a, b) => b.medianTpw - a.medianTpw);
       if (!list.length) {
         wrap.innerHTML = `<div class="empty">Belum ada data model untuk divisualisasikan.</div>`;
         return;
       }
-      const maxVal = Math.max(...list.map(x => x.tokPerWork), 1);
-      const rowH = 32, padL = 210, padR = 82, padT = 8;
+      const eligible = list.filter(x => x.prompts >= 5);
+      const scalePool = eligible.length ? eligible : list;
+      const maxVal = Math.max(...scalePool.map(x => x.medianTpw), 1);
+      const bestVal = eligible.length ? Math.min(...eligible.map(x => x.medianTpw)) : Infinity;
+
+      const rowH = 32, padL = 215, padR = 90, padT = 8;
       const W = 820, H = padT * 2 + list.length * rowH;
       const barArea = W - padL - padR;
 
       let rows = "";
       list.forEach((d, i) => {
         const y = padT + i * rowH;
-        const w = Math.max(6, (d.tokPerWork / maxVal) * barArea);
+        const w = Math.min(barArea, Math.max(8, (d.medianTpw / maxVal) * barArea));
         let col = "#38bdf8";
-        if (d.tokPerWork >= maxVal * 0.7 || d.tokPerWork > 40000) col = "#f87171";
-        else if (d.tokPerWork >= maxVal * 0.45) col = "#fbbf24";
-        else if (d.tokPerWork <= 12000) col = "#34d399";
-        const tip = `<strong>${escapeHtml(d.model)}</strong><br/>Biaya Kerja: <strong>${fmtNum(Math.round(d.tokPerWork))}</strong> tok/unit<br/>Rata-rata: ${fmtNum(Math.round(d.avgBill))} tok · Hasil: ${d.avgWork.toFixed(1)} unit · Prompt: ${d.prompts}`;
+        if (d.prompts < 5) col = d.medianTpw > maxVal * 1.2 ? "#f87171" : "#64748b";
+        else if (d.medianTpw <= bestVal * 1.05) col = "#34d399";
+        else if (d.medianTpw > bestVal * 2.2) col = "#fbbf24";
+
+        const tip = `<strong>${escapeHtml(d.model)}</strong> [${escapeHtml(d.tierLabel)}]<br/>Median: <strong>${fmtNum(d.medianTpw)}</strong> tok/unit · Rata-rata: ${fmtNum(Math.round(d.tokPerWork))}/unit<br/>Prompt: ${d.prompts} · Hasil: ${d.avgWork.toFixed(1)} unit · Cache: ${d.cacheHit.toFixed(1)}%`;
 
         rows += `
           <text x="${padL - 10}" y="${y + 18}" fill="#cbd5e1" font-size="11.5" font-family="monospace" text-anchor="end">${escapeHtml(d.model)}</text>
           <rect x="${padL}" y="${y + 6}" width="${barArea}" height="16" rx="4" fill="#0b1120"/>
           <rect class="bar-rect" x="${padL}" y="${y + 6}" width="${w}" height="16" rx="4" fill="${col}" data-tip="${escapeHtml(tip)}"/>
-          <text x="${padL + w + 8}" y="${y + 18}" fill="#f1f5f9" font-size="11" font-weight="600">${fmtNum(Math.round(d.tokPerWork))}/u</text>
+          <text x="${padL + w + 8}" y="${y + 18}" fill="#f1f5f9" font-size="11" font-weight="600">${fmtNum(d.medianTpw)}/u${d.prompts < 5 ? ' *' : ''}</text>
         `;
       });
 

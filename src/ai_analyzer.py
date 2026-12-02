@@ -77,6 +77,7 @@ def compute_analytics(records: list[dict]) -> dict:
         "cacheReadTokens": 0,
         "modelCalls": 0,
         "workUnitsSum": 0.0,
+        "tpwList": [],
         "writeEdits": 0,
         "cmdRuns": 0,
         "contextPctSum": 0.0,
@@ -98,6 +99,7 @@ def compute_analytics(records: list[dict]) -> dict:
         d["cacheReadTokens"] += int(r.get("cacheReadTokens", 0))
         d["modelCalls"] += int(r.get("modelCalls", 0))
         d["workUnitsSum"] += float(r.get("workUnits", 1.0))
+        d["tpwList"].append(int(r.get("tokensPerWorkUnit", bill)))
         d["writeEdits"] += int(r.get("writeEdits", 0))
         d["cmdRuns"] += int(r.get("cmdRuns", 0))
         d["contextPctSum"] += float(r.get("contextPct", 0.0))
@@ -123,6 +125,13 @@ def compute_analytics(records: list[dict]) -> dict:
         avg_bill = round(d["billableTokens"] / p)
         avg_work = round(d["workUnitsSum"] / p, 2)
         tok_per_work = round(d["billableTokens"] / d["workUnitsSum"]) if d["workUnitsSum"] > 0 else avg_bill
+        tpw_sorted = sorted(d["tpwList"])
+        mid = len(tpw_sorted) // 2
+        median_tpw = (
+            tpw_sorted[mid]
+            if len(tpw_sorted) % 2 == 1
+            else round((tpw_sorted[mid - 1] + tpw_sorted[mid]) / 2)
+        ) if tpw_sorted else tok_per_work
         avg_calls = round(d["modelCalls"] / p, 2)
         avg_ctx = round(d["contextPctSum"] / p, 2)
         days_ago = round(max(0.0, (newest_ts - d["lastUsedTs"]) / 86400.0), 1) if newest_ts > 0 else 0.0
@@ -140,6 +149,7 @@ def compute_analytics(records: list[dict]) -> dict:
             "avgBillablePerPrompt": avg_bill,
             "avgWorkUnitsPerPrompt": avg_work,
             "tokensPerWorkUnit": tok_per_work,
+            "medianTokensPerWorkUnit": median_tpw,
             "writeEdits": d["writeEdits"],
             "cmdRuns": d["cmdRuns"],
             "avgCallsPerPrompt": avg_calls,
